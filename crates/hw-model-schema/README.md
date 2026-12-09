@@ -19,7 +19,7 @@ chooses separate destinations. The caller owns flushing and publication.
 Manual register-map builders must handle the result of `with_placements(...)`;
 attachment validates the supplied topology instead of accepting unchecked metadata.
 Nested manual storage crosses the same validation boundary as root storage.
-The facade pins the compatible 0.2.0 macro crate; applications normally depend only
+The facade pins its compatible macro version in Cargo.toml; applications normally depend only
 on the facade. Rust raw identifiers are supported in declarations; descriptive
 metadata retains source spelling while generated helper symbols omit `r#`.
 
@@ -37,8 +37,8 @@ Structural callback defaults recurse through their children; detailed documentat
 uses the short-description formatter unless overridden. Add custom analysis before
 generation when a target needs extra derived facts. Optional `export-sv` and
 `export-uvm-regs` backends join C and Veryl. The declaration DSL, codecs, register
-access and wire layouts retain their existing behavior. The unchanged macro
-implementation remains pinned to 0.2.0; it does not require a duplicate release.
+access and wire layouts retain their existing behavior. Schema 0.3.0 used macros 0.2.0. Schema 0.3.1 pins macros 0.2.1
+for the move to the shared library repository.
 
 ## Definition graphs and optional discovery
 

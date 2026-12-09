@@ -12,12 +12,12 @@ dependencies = [
 
 [[package]]
 name = "hw-model-io"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84c587d44405a92eb3368071ee498c987f999eecc8183052d79e14332ea9017e"
+checksum = "ee0b08dd4eabae1d51a24a0fd249dd638b56a6c3c416cc4f90e0a95bb1891f17"
 
 [[package]]
 name = "hw-model-pipeline"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33f8698ae5b8d651afcb600e55ef90da05e330ad7e6c3f36d03ab0241cef3e95"
+checksum = "a2b50e54e7535c549e0704e4f7849a8697869bac9fa769d5e894e7114b92383d"
