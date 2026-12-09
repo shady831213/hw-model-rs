@@ -21,9 +21,11 @@ remain available there.
 ## Development
 
 The workspace uses Rust 2024 and supports Rust 1.96. Run the compile-fail suite
-on 1.96.0 because its fixtures compare compiler diagnostics.
+on 1.96.0 with the standard-library sources installed because its fixtures
+compare compiler diagnostics, including excerpts from those sources.
 
 ```sh
+rustup component add --toolchain 1.96.0 rust-src
 cargo +1.96.0 fmt --all -- --check
 cargo +1.96.0 test --workspace --locked
 cargo +1.96.0 test --workspace --all-features --locked
