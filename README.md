@@ -26,6 +26,7 @@ compare compiler diagnostics, including excerpts from those sources.
 
 ```sh
 rustup component add --toolchain 1.96.0 rust-src
+RUSTUP_TOOLCHAIN=1.96.0 python3 tools/check-dependencies.py
 cargo +1.96.0 fmt --all -- --check
 cargo +1.96.0 test --workspace --locked
 cargo +1.96.0 test --workspace --all-features --locked
@@ -36,11 +37,13 @@ RUSTDOCFLAGS='-D warnings -D missing_docs' cargo +1.96.0 doc --workspace --all-f
 Workspace libraries use versioned sibling paths so a checkout tests its own
 sources together. Cargo packages resolve siblings through crates.io. The
 standalone consumers under each crate's `tests/fixtures` have their own manifests
-and lockfiles and exercise the registry releases.
+and lockfiles and exercise the registry releases. Run
+`RUSTUP_TOOLCHAIN=1.96.0 python3 tools/test-consumers.py` to verify their package
+sources, run their tests and execute the release-mode binaries.
 
 ## Publishing
 
-Review and test a clean commit. Use `cargo package --workspace` to verify the
+Review and test a clean commit. Use `cargo +1.96.0 package --workspace --locked --all-features` to verify the
 release archives, and inspect the normalized manifests and included files.
 Publish changed prerequisites before dependents. The schema library pins its
 macro crate exactly, and the software environment depends on IO and IRQ.

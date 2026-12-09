@@ -33,6 +33,7 @@ fn compile(case: &Case, target: &Path) -> Result<Output, Box<dyn std::error::Err
     Ok(Command::new("cargo")
         .args([
             "check",
+            "--locked",
             "--quiet",
             "--manifest-path",
             manifest.to_str().ok_or("manifest is not UTF-8")?,

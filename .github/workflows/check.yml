@@ -1,11 +1,15 @@
 name: Check libraries
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.96.0
+
 jobs:
   workspace:
     runs-on: ubuntu-latest
-    env:
-      RUSTUP_TOOLCHAIN: 1.96.0
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt,rust-src
@@ -17,3 +21,10 @@ jobs:
       - run: cargo doc --workspace --all-features --locked --no-deps
         env:
           RUSTDOCFLAGS: -D warnings -D missing_docs
+
+  registry-consumers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - run: python3 tools/test-consumers.py
