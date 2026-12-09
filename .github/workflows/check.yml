@@ -1,0 +1,19 @@
+name: Check libraries
+on: [push, pull_request]
+
+jobs:
+  workspace:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.96.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.96.0 --profile minimal --component clippy,rustfmt
+      - run: cargo fmt --all -- --check
+      - run: python3 tools/check-dependencies.py
+      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --all-features --locked
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo doc --workspace --all-features --locked --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings -D missing_docs
