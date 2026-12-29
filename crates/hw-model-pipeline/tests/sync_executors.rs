@@ -4,7 +4,6 @@ use std::{cell::Cell, num::NonZeroUsize, num::TryFromIntError, rc::Rc};
 
 use hw_model_pipeline::{
     ImmediateExecutor, Operation, PipelineExt, RunError, Stage, StepExecutor, StepOutcome,
-    StepResult,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -72,11 +71,11 @@ impl Stage<Context> for Leaf {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         let continuing = self.accepted;
         if !continuing {
             let Some(_) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.accepted = true;
         }
@@ -84,20 +83,20 @@ impl Stage<Context> for Leaf {
             Behavior::Ready(result) => {
                 self.accepted = false;
                 context.actions.push(self.name);
-                Ok(StepOutcome::Complete(result.map(Value).map_err(Fault)))
+                StepOutcome::Complete(result.map(Value).map_err(Fault))
             }
             Behavior::Unfinished { completion } => {
                 if continuing {
                     self.accepted = false;
                     context.actions.push(self.name);
-                    Ok(StepOutcome::Complete(completion.map(Value).map_err(Fault)))
+                    StepOutcome::Complete(completion.map(Value).map_err(Fault))
                 } else {
-                    Ok(StepOutcome::InProgress)
+                    StepOutcome::InProgress
                 }
             }
             Behavior::Progressing(calls) => {
                 calls.set(calls.get() + 1);
-                Ok(StepOutcome::InProgress)
+                StepOutcome::InProgress
             }
         }
     }

@@ -57,7 +57,7 @@ fn malformed_plans_fail_before_destination_interaction() {
 }
 #[test]
 fn terminal_destination_stops_later_work_and_keeps_committed_effects() {
-    // Given: a later destination fails or violates its call contract.
+    // Given: a later destination fails or stalls.
     for (behavior, expected) in [
         (
             Behavior::Error,
@@ -65,7 +65,7 @@ fn terminal_destination_stops_later_work_and_keeps_committed_effects() {
                 "destination failed",
             )))),
         ),
-        (Behavior::Exhausted, Err(RunError::Exhausted)),
+        (Behavior::StallOnce, Ok(StepOutcome::InProgress)),
     ] {
         let mut hardware = FanOut::new(
             Source,
@@ -83,30 +83,41 @@ fn terminal_destination_stops_later_work_and_keeps_committed_effects() {
         let mut state = hw_model_pipeline::Operation::new(request(&[0, 1, 2]));
         let mut context = Context::default();
         // When: the output sweep reaches the failed destination.
-        let result = finish(&mut hardware, &mut state, &mut context);
-        // Then: the first effect remains and later destinations never run.
+        for _ in 0..2 {
+            assert_eq!(
+                state.step(&mut hardware, &mut context),
+                Ok(StepOutcome::InProgress)
+            );
+        }
+        let result = state.step(&mut hardware, &mut context);
+        // Then: only a terminal error blocks later offers.
         assert_eq!(result, expected);
-        assert_eq!(context.deliveries, [(0, "payload 0".into())]);
-        assert_eq!(context.attempts, [0, 1]);
-        if expected.is_err() {
+        if matches!(expected, Ok(StepOutcome::InProgress)) {
             assert!(!state.is_complete());
+            assert_eq!(context.attempts, [0, 1, 2]);
+            assert_eq!(
+                context.deliveries,
+                [(0, "payload 0".into()), (2, "payload 2".into())]
+            );
             assert_eq!(
                 finish(&mut hardware, &mut state, &mut context),
                 Ok(StepOutcome::Complete(Ok(vec![
                     (0, Receipt(0)),
-                    (1, Receipt(1)),
-                    (2, Receipt(2))
+                    (2, Receipt(2)),
+                    (1, Receipt(1))
                 ])))
             );
             assert_eq!(
                 context.deliveries,
                 [
                     (0, "payload 0".into()),
-                    (1, "payload 1".into()),
-                    (2, "payload 2".into())
+                    (2, "payload 2".into()),
+                    (1, "payload 1".into())
                 ]
             );
         } else {
+            assert_eq!(context.deliveries, [(0, "payload 0".into())]);
+            assert_eq!(context.attempts, [0, 1]);
             assert!(state.is_complete());
             assert_eq!(
                 state.step(&mut hardware, &mut context),

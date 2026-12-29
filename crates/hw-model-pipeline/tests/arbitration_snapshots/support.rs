@@ -1,6 +1,4 @@
-use hw_model_pipeline::{
-    Arbitrate, Arbitration, BranchError, FanIn, RunError, Stage, StepOutcome, StepResult,
-};
+use hw_model_pipeline::{Arbitrate, Arbitration, BranchError, FanIn, RunError, Stage, StepOutcome};
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Debug)]
@@ -30,19 +28,19 @@ impl Stage<Context> for Source {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Sample, ()> {
+    ) -> StepOutcome<Sample, ()> {
         if self.0.is_none() {
             self.0 = input.take();
         }
         let Some((mut sample, gated)) = self.0.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         if gated && !context.release {
             self.0 = Some((sample, gated));
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         sample.eligible = context.ready.get(sample.id).copied().unwrap_or(false);
-        Ok(StepOutcome::Complete(Ok(sample)))
+        StepOutcome::Complete(Ok(sample))
     }
 }
 pub(super) struct Select(pub(super) Rc<Cell<usize>>);
@@ -63,10 +61,12 @@ impl Stage<Context> for Output {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Sample, ()> {
-        let sample = state.take().ok_or(RunError::Exhausted)?;
+    ) -> StepOutcome<Sample, ()> {
+        let Some(sample) = state.take() else {
+            return StepOutcome::InProgress;
+        };
         context.effects.push(sample.id);
-        Ok(StepOutcome::Complete(Ok(sample)))
+        StepOutcome::Complete(Ok(sample))
     }
 }
 pub(super) type Hardware =

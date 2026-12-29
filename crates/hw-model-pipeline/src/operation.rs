@@ -7,7 +7,6 @@ pub struct Operation<S: Stage<C>, C> {
     input: Option<S::Input>,
     active: bool,
     completion: Option<Result<S::Output, S::Error>>,
-    run_error: Option<RunError>,
     stage: PhantomData<fn(&mut S, &mut C)>,
 }
 
@@ -18,7 +17,6 @@ impl<S: Stage<C>, C> Operation<S, C> {
             input: Some(input),
             active: true,
             completion: None,
-            run_error: None,
             stage: PhantomData,
         }
     }
@@ -32,14 +30,10 @@ impl<S: Stage<C>, C> Operation<S, C> {
     pub fn step(&mut self, hardware: &mut S, context: &mut C) -> StepResult<S::Output, S::Error> {
         match self.advance(hardware, context)? {
             StepOutcome::InProgress => Ok(StepOutcome::InProgress),
-            StepOutcome::Complete(Ok(())) => {
-                if let Some(error) = self.take_run_error() {
-                    return Err(error);
-                }
-                self.take_completion()
-                    .map(StepOutcome::Complete)
-                    .ok_or(RunError::Exhausted)
-            }
+            StepOutcome::Complete(Ok(())) => self
+                .take_completion()
+                .map(StepOutcome::Complete)
+                .ok_or(RunError::Exhausted),
             StepOutcome::Complete(Err(error)) => match error {},
         }
     }
@@ -48,31 +42,23 @@ impl<S: Stage<C>, C> Operation<S, C> {
         self.completion.take()
     }
 
-    pub(crate) const fn take_run_error(&mut self) -> Option<RunError> {
-        self.run_error.take()
-    }
-
     pub(crate) fn advance(
         &mut self,
         hardware: &mut S,
         context: &mut C,
     ) -> StepResult<(), Infallible> {
-        if self.completion.is_some() || self.run_error.is_some() {
+        if self.completion.is_some() {
             return Ok(StepOutcome::Complete(Ok(())));
         }
         if !self.active {
             return Err(RunError::Exhausted);
         }
         match hardware.step(context, &mut self.input) {
-            Ok(StepOutcome::InProgress) => Ok(StepOutcome::InProgress),
-            Ok(StepOutcome::Complete(result)) => {
+            StepOutcome::InProgress => Ok(StepOutcome::InProgress),
+            StepOutcome::Complete(result) => {
                 self.input = None;
                 self.active = false;
                 self.completion = Some(result);
-                Ok(StepOutcome::Complete(Ok(())))
-            }
-            Err(error) => {
-                self.run_error = Some(error);
                 Ok(StepOutcome::Complete(Ok(())))
             }
         }

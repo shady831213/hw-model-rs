@@ -21,17 +21,19 @@ impl Stage<Context> for Source {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Request, Self::Error> {
-        let request = state.take().ok_or(RunError::Exhausted)?;
+    ) -> StepOutcome<Request, Self::Error> {
+        let Some(request) = state.take() else {
+            return StepOutcome::InProgress;
+        };
         context.sources += 1;
-        Ok(StepOutcome::Complete(Ok(request)))
+        StepOutcome::Complete(Ok(request))
     }
 }
 pub(super) enum Behavior {
     Normal,
     Progress,
     Error,
-    Exhausted,
+    StallOnce,
 }
 pub(super) struct Destination {
     pub id: usize,
@@ -55,43 +57,45 @@ impl Stage<Context> for Destination {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Receipt, Self::Error> {
+    ) -> StepOutcome<Receipt, Self::Error> {
         if self.pending.0.is_none() {
             self.pending = (input.take(), false);
         }
         if self.pending.0.is_none() {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         let state = &mut self.pending;
         context.attempts.push(self.id);
         if context.reset {
             state.0 = None;
-            return Ok(StepOutcome::Complete(Err("reset")));
+            return StepOutcome::Complete(Err("reset"));
         }
         if context.blocked.contains(&self.id) {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         match self.behavior {
             Behavior::Error => {
                 state.0 = None;
-                return Ok(StepOutcome::Complete(Err("destination failed")));
+                return StepOutcome::Complete(Err("destination failed"));
             }
-            Behavior::Exhausted => {
+            Behavior::StallOnce => {
                 self.behavior = Behavior::Normal;
-                return Err(RunError::Exhausted);
+                return StepOutcome::InProgress;
             }
             Behavior::Progress if !state.1 => {
                 state.1 = true;
                 if let Some(parcel) = &mut state.0 {
                     parcel.0.push('!');
                 }
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             }
             Behavior::Progress | Behavior::Normal => {}
         }
-        let parcel = state.0.take().ok_or(RunError::Exhausted)?;
+        let Some(parcel) = state.0.take() else {
+            return StepOutcome::InProgress;
+        };
         context.deliveries.push((self.id, parcel.0));
-        Ok(StepOutcome::Complete(Ok(Receipt(self.id))))
+        StepOutcome::Complete(Ok(Receipt(self.id)))
     }
 }
 pub(super) struct Routing;

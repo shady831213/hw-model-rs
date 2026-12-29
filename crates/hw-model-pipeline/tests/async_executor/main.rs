@@ -3,6 +3,7 @@
 /// Asynchronous execution fixture with controlled wakeups.
 pub mod backend;
 mod hardware_driver;
+mod receipts;
 
 use std::{
     future::Future,
@@ -14,7 +15,7 @@ use std::{
 
 use hw_model_pipeline::{
     AsyncExecutor, AsyncRunError, ImmediateExecutor, Operation, PipelineExt, RunError, Stage,
-    StepExecutor, StepOutcome, StepResult, Then,
+    StepExecutor, StepOutcome, Then,
 };
 
 type Context = Vec<&'static str>;
@@ -41,12 +42,12 @@ impl Stage<Context> for Leaf {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         let Some(_) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         context.push(self.name);
-        Ok(StepOutcome::Complete(self.result))
+        StepOutcome::Complete(self.result)
     }
 }
 
@@ -225,16 +226,16 @@ impl Stage<Context> for TwoStep {
         &mut self,
         _: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         if self.0 {
             self.0 = false;
-            Ok(StepOutcome::Complete(Ok("completed")))
+            StepOutcome::Complete(Ok("completed"))
         } else {
             let Some(()) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.0 = true;
-            Ok(StepOutcome::InProgress)
+            StepOutcome::InProgress
         }
     }
 }

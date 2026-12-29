@@ -39,16 +39,16 @@ impl Stage<Context> for Candidate {
         &mut self,
         context: &mut Context,
         input: &mut Option<()>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         let Some(()) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         context.observed.push(self.0);
-        Ok(StepOutcome::Complete(Ok(context
+        StepOutcome::Complete(Ok(context
             .queues
             .get(self.0)
             .filter(|q| !q.is_empty())
-            .map(|_| self.0))))
+            .map(|_| self.0)))
     }
 }
 pub(super) enum AcceptState {
@@ -58,7 +58,7 @@ pub(super) enum AcceptState {
 pub(super) enum Behavior {
     Normal,
     Failure,
-    Exhausted,
+    StallOnce,
 }
 pub(super) struct Accept {
     pub behavior: Behavior,
@@ -80,38 +80,38 @@ impl Stage<Context> for Accept {
         &mut self,
         context: &mut Context,
         input: &mut Option<usize>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         if self.pending.is_none() {
             self.pending = input.take().map(AcceptState::New);
         }
         let Some(active) = self.pending.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         if context.reset {
-            return Ok(StepOutcome::Complete(Err("reset")));
+            return StepOutcome::Complete(Err("reset"));
         }
         match active {
             AcceptState::New(index) => {
                 let Some(job) = context.queues.get_mut(index).and_then(VecDeque::pop_front) else {
-                    return Ok(StepOutcome::Complete(Ok(None)));
+                    return StepOutcome::Complete(Ok(None));
                 };
                 context.accepted.push(index);
                 self.pending = Some(AcceptState::Active(job));
-                Ok(StepOutcome::InProgress)
+                StepOutcome::InProgress
             }
             AcceptState::Active(job) => {
                 if context.blocked.contains(&job.channel) {
                     context.stalled = true;
                     self.pending = Some(AcceptState::Active(job));
-                    return Ok(StepOutcome::InProgress);
+                    return StepOutcome::InProgress;
                 }
                 match self.behavior {
-                    Behavior::Normal => Ok(StepOutcome::Complete(Ok(Some(job)))),
-                    Behavior::Failure => Ok(StepOutcome::Complete(Err("accept failed"))),
-                    Behavior::Exhausted => {
+                    Behavior::Normal => StepOutcome::Complete(Ok(Some(job))),
+                    Behavior::Failure => StepOutcome::Complete(Err("accept failed")),
+                    Behavior::StallOnce => {
                         self.pending = Some(AcceptState::Active(job));
                         self.behavior = Behavior::Normal;
-                        Err(RunError::Exhausted)
+                        StepOutcome::InProgress
                     }
                 }
             }

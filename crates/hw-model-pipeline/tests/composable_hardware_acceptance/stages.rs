@@ -1,6 +1,6 @@
 use std::convert::Infallible;
 
-use hw_model_pipeline::{RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{Stage, StepOutcome};
 
 #[derive(Debug)]
 pub struct Request {
@@ -57,12 +57,12 @@ impl Stage<Environment> for Decode {
         &mut self,
         environment: &mut Environment,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Decoded, Infallible> {
+    ) -> StepOutcome<Decoded, Infallible> {
         let Some(Request { id, bytes }) = state.take() else {
-            return Err(RunError::Exhausted);
+            return StepOutcome::InProgress;
         };
         environment.accepted.push(id);
-        Ok(StepOutcome::Complete(Ok(Decoded { id, bytes })))
+        StepOutcome::Complete(Ok(Decoded { id, bytes }))
     }
 }
 
@@ -75,16 +75,16 @@ impl Stage<Environment> for Compute {
         &mut self,
         environment: &mut Environment,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Executed, Infallible> {
+    ) -> StepOutcome<Executed, Infallible> {
         let Some(Decoded { id, bytes }) = state.take() else {
-            return Err(RunError::Exhausted);
+            return StepOutcome::InProgress;
         };
         environment.executed.push(id);
         let result = bytes
             .into_iter()
             .map(|byte| byte.checked_mul(self.factor).ok_or(Overflow))
             .collect();
-        Ok(StepOutcome::Complete(Ok(Executed { id, result })))
+        StepOutcome::Complete(Ok(Executed { id, result }))
     }
 }
 
@@ -97,17 +97,17 @@ impl Stage<Environment> for Publish {
         &mut self,
         environment: &mut Environment,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Response, Infallible> {
+    ) -> StepOutcome<Response, Infallible> {
         if !environment.writable {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         let Some(Executed { id, result }) = state.take() else {
-            return Err(RunError::Exhausted);
+            return StepOutcome::InProgress;
         };
         environment.responses.push(id);
-        Ok(StepOutcome::Complete(Ok(Response {
+        StepOutcome::Complete(Ok(Response {
             id,
             result: result.map(|bytes| bytes.into_iter().map(u32::from).sum()),
-        })))
+        }))
     }
 }

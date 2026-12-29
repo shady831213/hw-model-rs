@@ -1,4 +1,4 @@
-use crate::{Stage, StepOutcome, StepResult};
+use crate::{Stage, StepOutcome};
 /// Changes application errors without changing the driving call contract.
 #[derive(Debug)]
 pub struct MapError<S, F> {
@@ -23,10 +23,10 @@ where
         &mut self,
         context: &mut C,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, E> {
-        Ok(match self.stage.step(context, input)? {
+    ) -> StepOutcome<Self::Output, E> {
+        match self.stage.step(context, input) {
             StepOutcome::InProgress => StepOutcome::InProgress,
             StepOutcome::Complete(result) => StepOutcome::Complete(result.map_err(&mut self.map)),
-        })
+        }
     }
 }

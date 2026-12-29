@@ -8,5 +8,5 @@ pub enum StepOutcome<O, E> {
     Complete(Result<O, E>),
 }
 
-/// A step outcome or a violation of the driving call contract.
+/// Result of driving an operation or service. A [`crate::Stage`] returns [`StepOutcome`] directly.
 pub type StepResult<O, E> = Result<StepOutcome<O, E>, crate::RunError>;

@@ -46,15 +46,15 @@ impl Stage<u32> for IncrementWhenReady {
         &mut self,
         value: &mut u32,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<u32, Infallible> {
+    ) -> StepOutcome<u32, Infallible> {
         if *value == 0 {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         let Some(()) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         *value += 1;
-        Ok(StepOutcome::Complete(Ok(*value)))
+        StepOutcome::Complete(Ok(*value))
     }
 }
 

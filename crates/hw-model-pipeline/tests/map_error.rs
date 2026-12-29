@@ -1,6 +1,6 @@
 //! Application error adaptation contracts.
 
-use hw_model_pipeline::{MapError, Operation, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{MapError, Operation, Stage, StepOutcome};
 
 struct Fails;
 
@@ -8,11 +8,11 @@ impl Stage<()> for Fails {
     type Input = ();
     type Output = ();
     type Error = u8;
-    fn step(&mut self, (): &mut (), input: &mut Option<()>) -> StepResult<(), u8> {
+    fn step(&mut self, (): &mut (), input: &mut Option<()>) -> StepOutcome<(), u8> {
         let Some(()) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
-        Ok(StepOutcome::Complete(Err(7)))
+        StepOutcome::Complete(Err(7))
     }
 }
 

@@ -1,7 +1,5 @@
 //! Independent input progress and retained values in a full fan.
-use hw_model_pipeline::{
-    Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StepOutcome, StepResult,
-};
+use hw_model_pipeline::{Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StepOutcome};
 
 mod disposal;
 mod plans;
@@ -22,14 +20,14 @@ impl Stage<Context> for Source {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<String, Self::Error> {
+    ) -> StepOutcome<String, Self::Error> {
         context.reads.push(self.0);
         if self.0 == 0 && !context.released {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?)))
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(Ok(value))
+        })
     }
 }
 #[derive(Default)]
@@ -42,15 +40,17 @@ impl Stage<Context> for Sink {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<usize, Self::Error> {
+    ) -> StepOutcome<usize, Self::Error> {
         if self.0.is_none() {
             self.0 = input.take();
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
-        let value = self.0.take().ok_or(RunError::Exhausted)?;
+        let Some(value) = self.0.take() else {
+            return StepOutcome::InProgress;
+        };
         let len = value.len();
         context.writes.push(value);
-        Ok(StepOutcome::Complete(Ok(len)))
+        StepOutcome::Complete(Ok(len))
     }
 }
 struct Select;

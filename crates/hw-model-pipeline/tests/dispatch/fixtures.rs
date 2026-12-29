@@ -26,10 +26,12 @@ impl Stage<Context> for Source {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Request, Self::Error> {
-        let value = state.take().ok_or(RunError::Exhausted)?;
+    ) -> StepOutcome<Request, Self::Error> {
+        let Some(value) = state.take() else {
+            return StepOutcome::InProgress;
+        };
         context.source_calls += 1;
-        Ok(StepOutcome::Complete(Ok(value)))
+        StepOutcome::Complete(Ok(value))
     }
 }
 pub(super) enum Behavior {
@@ -37,7 +39,7 @@ pub(super) enum Behavior {
     Stall,
     Progress,
     Error,
-    Exhausted,
+    StallOnce,
 }
 pub(super) struct Destination {
     pub id: usize,
@@ -61,40 +63,39 @@ impl Stage<Context> for Destination {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<(), Self::Error> {
+    ) -> StepOutcome<(), Self::Error> {
         if self.pending.0.is_none() {
             self.pending = (input.take(), false);
         }
         if self.pending.0.is_none() {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         let state = &mut self.pending;
         context.attempts.push(self.id);
         match self.behavior {
-            Behavior::Stall if !context.released => return Ok(StepOutcome::InProgress),
+            Behavior::Stall if !context.released => return StepOutcome::InProgress,
             Behavior::Progress if !state.1 => {
-                state
-                    .0
-                    .as_mut()
-                    .ok_or(RunError::Exhausted)?
-                    .payload
-                    .push_str(" advanced");
+                if let Some(value) = &mut state.0 {
+                    value.payload.push_str(" advanced");
+                }
                 state.1 = true;
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             }
             Behavior::Error => {
                 state.0 = None;
-                return Ok(StepOutcome::Complete(Err("destination failed")));
+                return StepOutcome::Complete(Err("destination failed"));
             }
-            Behavior::Exhausted => {
+            Behavior::StallOnce => {
                 self.behavior = Behavior::Complete;
-                return Err(RunError::Exhausted);
+                return StepOutcome::InProgress;
             }
             Behavior::Complete | Behavior::Stall | Behavior::Progress => {}
         }
-        let value = state.0.take().ok_or(RunError::Exhausted)?;
+        let Some(value) = state.0.take() else {
+            return StepOutcome::InProgress;
+        };
         context.deliveries.push((self.id, value.payload));
-        Ok(StepOutcome::Complete(Ok(())))
+        StepOutcome::Complete(Ok(()))
     }
 }
 pub(super) enum Routing {

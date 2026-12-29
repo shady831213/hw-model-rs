@@ -1,4 +1,4 @@
-use crate::StepResult;
+use crate::StepOutcome;
 
 /// Reusable hardware with typed ports and stage-owned transient state.
 ///
@@ -9,8 +9,8 @@ use crate::StepResult;
 /// promising forward progress. `Complete` transfers the result and releases all
 /// invocation intermediates; persistent hardware configuration remains reusable.
 /// Domain faults needing downstream handling belong in Output; Error terminates
-/// the operation. A raw `RunError` rejects driving without terminating accepted
-/// work; the stage retains its continuation for later steps. No context borrow escapes a step.
+/// the operation. Waiting for another stage returns `InProgress` so its peers
+/// can also advance. No context borrow escapes a step.
 pub trait Stage<C>: Sized {
     /// Owned request accepted by this hardware.
     type Input;
@@ -20,16 +20,27 @@ pub trait Stage<C>: Sized {
     type Error;
     /// Advances one invocation through bounded hardware work.
     ///
-    /// # Errors
-    /// The outer [`crate::RunError`] is a driving failure and preserves the
-    /// accepted continuation. An inner `Complete(Err(error))` terminates the
-    /// invocation with the stage's domain error. Callers must distinguish these
-    /// layers before deciding whether to retry or release application resources.
+    /// A blocked stage returns [`StepOutcome::InProgress`]. An accepted
+    /// invocation retains its continuation until [`StepOutcome::Complete`].
+    /// [`crate::RunError`] belongs to the external driver.
+    ///
+    /// ```compile_fail,E0053
+    /// use hw_model_pipeline::{Stage, StepResult, RunError};
+    /// struct Waiting;
+    /// impl Stage<()> for Waiting {
+    ///     type Input = ();
+    ///     type Output = ();
+    ///     type Error = ();
+    ///     fn step(&mut self, _: &mut (), _: &mut Option<()>) -> StepResult<(), ()> {
+    ///         Err(RunError::Exhausted)
+    ///     }
+    /// }
+    /// ```
     fn step(
         &mut self,
         context: &mut C,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error>;
+    ) -> StepOutcome<Self::Output, Self::Error>;
 }
 
 impl<C, S: Stage<C>> Stage<C> for &mut S {
@@ -41,7 +52,7 @@ impl<C, S: Stage<C>> Stage<C> for &mut S {
         &mut self,
         context: &mut C,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         S::step(self, context, input)
     }
 }

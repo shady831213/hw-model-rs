@@ -1,6 +1,4 @@
-use hw_model_pipeline::{
-    Arbitrate, Arbitration, FanIn, Operation, RunError, Stage, StepOutcome, StepResult,
-};
+use hw_model_pipeline::{Arbitrate, Arbitration, FanIn, Operation, RunError, Stage, StepOutcome};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -22,10 +20,10 @@ impl Stage<Context> for Source {
     type Input = Value;
     type Output = Value;
     type Error = ();
-    fn step(&mut self, _: &mut Context, state: &mut Option<Self::Input>) -> StepResult<Value, ()> {
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?)))
+    fn step(&mut self, _: &mut Context, state: &mut Option<Self::Input>) -> StepOutcome<Value, ()> {
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(Ok(value))
+        })
     }
 }
 struct Select;
@@ -43,15 +41,15 @@ impl Stage<Context> for Receipt {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Value, ()> {
+    ) -> StepOutcome<Value, ()> {
         if context.reset {
             state.take();
-            return Ok(StepOutcome::Complete(Err(())));
+            return StepOutcome::Complete(Err(()));
         }
         context.writes += 1;
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?)))
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(Ok(value))
+        })
     }
 }
 

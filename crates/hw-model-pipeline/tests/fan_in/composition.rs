@@ -2,9 +2,7 @@ use super::{
     policy::Policy,
     sources::{Accept, Candidate, Context, Job, finish},
 };
-use hw_model_pipeline::{
-    BranchError, FanIn, HardwareDriver, RunError, Stage, StepOutcome, StepResult, Then,
-};
+use hw_model_pipeline::{BranchError, FanIn, HardwareDriver, Stage, StepOutcome, Then};
 struct Inputs;
 impl Stage<Context> for Inputs {
     type Input = ();
@@ -14,11 +12,11 @@ impl Stage<Context> for Inputs {
         &mut self,
         _: &mut Context,
         input: &mut Option<()>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         let Some(()) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
-        Ok(StepOutcome::Complete(Ok(vec![(); 3])))
+        StepOutcome::Complete(Ok(vec![(); 3]))
     }
 }
 struct Next;
@@ -30,11 +28,13 @@ impl Stage<Context> for Next {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
-        let receipts = state.take().ok_or(RunError::Exhausted)?;
+    ) -> StepOutcome<Self::Output, Self::Error> {
+        let Some(receipts) = state.take() else {
+            return StepOutcome::InProgress;
+        };
         assert!(receipts.iter().all(|(_, job)| job.is_some()));
         context.updates += 1;
-        Ok(StepOutcome::Complete(Ok(())))
+        StepOutcome::Complete(Ok(()))
     }
 }
 #[test]
@@ -72,10 +72,10 @@ impl Stage<Context> for Identity {
         &mut self,
         _: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?)))
+    ) -> StepOutcome<Self::Output, Self::Error> {
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(Ok(value))
+        })
     }
 }
 #[test]

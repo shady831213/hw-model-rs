@@ -1,7 +1,5 @@
 use super::fixtures::{Context, Destination, Routing, Source, finish, request};
-use hw_model_pipeline::{
-    BranchError, Dispatch, FanOut, RunError, Stage, StepOutcome, StepResult, Then,
-};
+use hw_model_pipeline::{BranchError, Dispatch, FanOut, Stage, StepOutcome, Then};
 struct Count;
 impl Stage<Context> for Count {
     type Input = Vec<(usize, ())>;
@@ -11,11 +9,10 @@ impl Stage<Context> for Count {
         &mut self,
         _: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<usize, Self::Error> {
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?
-            .len())))
+    ) -> StepOutcome<usize, Self::Error> {
+        state.take().map_or(StepOutcome::InProgress, |items| {
+            StepOutcome::Complete(Ok(items.len()))
+        })
     }
 }
 #[test]

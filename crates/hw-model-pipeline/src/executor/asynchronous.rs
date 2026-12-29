@@ -1,4 +1,4 @@
-use crate::{AsyncInteractionBackend, HardwareDriver, Operation, RunError, Stage, StepOutcome};
+use crate::{AsyncInteractionBackend, HardwareDriver, Operation, RunError, Stage};
 
 /// A statically dispatched asynchronous pipeline executor.
 #[derive(Debug)]
@@ -35,10 +35,7 @@ impl<B> AsyncExecutor<B> {
     {
         loop {
             if let Some(failure) = driver.take_failure() {
-                return Err(match failure {
-                    Ok(error) => AsyncRunError::Stage(error),
-                    Err(error) => AsyncRunError::Run(error),
-                });
+                return Err(AsyncRunError::Stage(failure));
             }
             if driver.is_complete() {
                 return Err(AsyncRunError::Run(RunError::Exhausted));
@@ -49,18 +46,8 @@ impl<B> AsyncExecutor<B> {
                 .await
                 .map_err(AsyncRunError::BackendInteraction)?;
             self.backend.yield_now().await;
-            match outcome {
-                Ok(StepOutcome::InProgress) => {}
-                Ok(StepOutcome::Complete(Ok(()))) => {
-                    return Err(match driver.take_failure() {
-                        Some(Ok(error)) => AsyncRunError::Stage(error),
-                        Some(Err(error)) => AsyncRunError::Run(error),
-                        None => AsyncRunError::Run(RunError::Exhausted),
-                    });
-                }
-                Ok(StepOutcome::Complete(Err(error))) => match error {},
-                Err(error) => return Err(AsyncRunError::Run(error)),
-            }
+            // The driver owns the receipt across cancellation at the yield.
+            let _ = outcome.map_err(AsyncRunError::Run)?;
         }
     }
 
@@ -83,36 +70,20 @@ impl<B> AsyncExecutor<B> {
         S::Output: Send,
         S::Error: Send,
     {
-        if let Some(error) = operation.take_run_error() {
-            return Err(AsyncRunError::Run(error));
-        }
-        if let Some(result) = operation.take_completion() {
-            return result.map_err(AsyncRunError::Stage);
-        }
-        if operation.is_complete() {
-            return Err(AsyncRunError::Run(RunError::Exhausted));
-        }
         loop {
+            if let Some(result) = operation.take_completion() {
+                return result.map_err(AsyncRunError::Stage);
+            }
+            if operation.is_complete() {
+                return Err(AsyncRunError::Run(RunError::Exhausted));
+            }
             let outcome = self
                 .backend
                 .interact(|context| operation.advance(stage, context))
                 .await
                 .map_err(AsyncRunError::BackendInteraction)?;
             self.backend.yield_now().await;
-            match outcome {
-                Ok(StepOutcome::InProgress) => {}
-                Ok(StepOutcome::Complete(Ok(()))) => {
-                    if let Some(error) = operation.take_run_error() {
-                        return Err(AsyncRunError::Run(error));
-                    }
-                    return operation
-                        .take_completion()
-                        .ok_or(AsyncRunError::Run(RunError::Exhausted))?
-                        .map_err(AsyncRunError::Stage);
-                }
-                Ok(StepOutcome::Complete(Err(error))) => match error {},
-                Err(error) => return Err(AsyncRunError::Run(error)),
-            }
+            let _ = outcome.map_err(AsyncRunError::Run)?;
         }
     }
 }

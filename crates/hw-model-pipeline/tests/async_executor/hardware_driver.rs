@@ -1,7 +1,7 @@
 use std::{future::Future, sync::atomic::Ordering, task::Poll};
 
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncRunError, HardwareDriver, RunError, Stage, StepOutcome, StepResult,
+    AsyncExecutor, AsyncRunError, HardwareDriver, RunError, Stage, StepOutcome,
 };
 
 use super::{
@@ -23,7 +23,7 @@ async fn finish<T>(future: impl Future<Output = T>) -> Option<T> {
 
 struct Service {
     completed: bool,
-    failure: bool,
+    stall: bool,
     accepted: bool,
 }
 
@@ -36,31 +36,31 @@ impl Stage<Context> for Service {
         &mut self,
         context: &mut Context,
         input: &mut Option<()>,
-    ) -> StepResult<(), Self::Error> {
+    ) -> StepOutcome<(), Self::Error> {
         if self.completed {
             let Some(()) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             context.push("stopped");
-            return Ok(StepOutcome::Complete(Err("stop")));
+            return StepOutcome::Complete(Err("stop"));
         }
         if !self.accepted {
             let Some(()) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.accepted = true;
             context.push("accepted");
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
-        if self.failure {
-            self.failure = false;
+        if self.stall {
+            self.stall = false;
             context.push("interrupted");
-            Err(RunError::BudgetExhausted)
+            StepOutcome::InProgress
         } else {
             self.completed = true;
             self.accepted = false;
             context.push("committed");
-            Ok(StepOutcome::Complete(Ok(())))
+            StepOutcome::Complete(Ok(()))
         }
     }
 }
@@ -71,7 +71,7 @@ async fn cancellation_after_acceptance_preserves_the_active_invocation() {
     let executor = AsyncExecutor::new(ScriptedBackend::configured(true, false, None));
     let mut hardware = Service {
         completed: false,
-        failure: false,
+        stall: false,
         accepted: false,
     };
     let mut driver = HardwareDriver::new();
@@ -98,7 +98,7 @@ async fn cancellation_at_successful_completion_yield_does_not_replay_effects() {
     let executor = AsyncExecutor::new(ScriptedBackend::configured(true, true, None));
     let mut hardware = Service {
         completed: false,
-        failure: false,
+        stall: false,
         accepted: false,
     };
     let mut driver = HardwareDriver::new();
@@ -128,47 +128,68 @@ async fn cancellation_at_successful_completion_yield_does_not_replay_effects() {
 }
 
 #[tokio::test]
-async fn cancellation_at_failure_yield_retains_typed_and_raw_failure_receipts() {
-    // Given: either a stage failure or a raw run failure occurs on the next step.
-    for raw in [false, true] {
+async fn cancellation_while_stalled_or_after_failure_preserves_the_service() {
+    // Given: either a stage failure or a stall occurs on the next step.
+    for stalled in [false, true] {
         let executor = AsyncExecutor::new(ScriptedBackend::configured(true, true, None));
         let mut hardware = Service {
-            completed: !raw,
-            failure: raw,
+            completed: !stalled,
+            stall: stalled,
             accepted: false,
         };
         let mut driver = HardwareDriver::new();
-        if raw {
+        if stalled {
             assert_eq!(
                 driver.step(&mut hardware, &mut Vec::new()),
                 Ok(StepOutcome::InProgress)
             );
         }
 
-        // When: delivery is canceled at the failure yield and retried.
+        // When: delivery is canceled at the cooperative yield and retried.
         let mut run = Box::pin(executor.drive(&mut hardware, &mut driver));
         assert!(poll_once(run.as_mut()).is_pending());
         drop(run);
-        assert_eq!(driver.is_complete(), !raw);
+        assert_eq!(driver.is_complete(), !stalled);
         let result = finish(executor.drive(&mut hardware, &mut driver)).await;
         let retried = finish(executor.drive(&mut hardware, &mut driver)).await;
 
-        // Then: the original receipt survives and raw failure resumes the accepted invocation.
-        let expected = if raw {
-            AsyncRunError::Run(RunError::BudgetExhausted)
-        } else {
-            AsyncRunError::Stage("stop")
-        };
-        assert_eq!(result, Some(Err(expected)));
-        if raw {
-            assert_eq!(retried, Some(Err(AsyncRunError::Stage("stop"))));
+        assert_eq!(result, Some(Err(AsyncRunError::Stage("stop"))));
+        assert_eq!(retried, Some(Err(AsyncRunError::Run(RunError::Exhausted))));
+        if stalled {
             assert_eq!(
                 *lock(&executor.backend().context),
                 ["interrupted", "committed", "stopped"]
             );
         } else {
-            assert_eq!(retried, Some(Err(AsyncRunError::Run(RunError::Exhausted))));
             assert_eq!(*lock(&executor.backend().context), ["stopped"]);
         }
     }
+}
+
+#[tokio::test]
+async fn service_failure_after_a_lost_ack_is_delivered_once_to_a_sync_caller() {
+    use super::BackendFault;
+    let executor = AsyncExecutor::new(ScriptedBackend::failing(BackendFault::After));
+    let mut hardware = Service {
+        completed: true,
+        stall: false,
+        accepted: false,
+    };
+    let mut driver = HardwareDriver::new();
+    assert_eq!(
+        executor.drive(&mut hardware, &mut driver).await,
+        Err(AsyncRunError::BackendInteraction(BackendFault::After))
+    );
+    assert!(driver.is_complete());
+    let mut effects = Vec::new();
+    assert_eq!(
+        driver.step(&mut hardware, &mut effects),
+        Ok(StepOutcome::Complete(Err("stop")))
+    );
+    assert_eq!(
+        driver.step(&mut hardware, &mut effects),
+        Err(RunError::Exhausted)
+    );
+    assert!(effects.is_empty());
+    assert_eq!(*lock(&executor.backend().context), ["stopped"]);
 }

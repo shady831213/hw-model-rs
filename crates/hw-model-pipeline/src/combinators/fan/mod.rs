@@ -1,6 +1,5 @@
-use crate::{BranchError, RunError, Stage, StepOutcome, StepResult};
+use crate::{BranchError, Stage, StepOutcome};
 mod plan;
-mod settle;
 mod state;
 pub use plan::{FanPlan, FanPolicy};
 use state::{FanState, Phase};
@@ -46,82 +45,74 @@ where
         &mut self,
         context: &mut C,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
-        if self.batch.is_none() {
-            let Some(inputs) = input.take() else {
-                return Ok(StepOutcome::InProgress);
-            };
-            self.batch = Some(FanState::new(inputs));
-        }
-        let mut batch = self.batch.take().ok_or(RunError::Exhausted)?;
-        let result = if batch.failure.is_some() {
-            self.settle(context, &mut batch)
-        } else {
-            self.advance(context, &mut batch)
+    ) -> StepOutcome<Self::Output, Self::Error> {
+        let Some(mut batch) = self
+            .batch
+            .take()
+            .or_else(|| input.take().map(FanState::new))
+        else {
+            return StepOutcome::InProgress;
         };
-        match result {
-            Ok(StepOutcome::Complete(Ok(()))) => Ok(StepOutcome::Complete(Ok(batch.receipts))),
-            Ok(StepOutcome::Complete(Err(error))) => {
-                batch.fail(error);
-                if batch.ready_phase().is_none() {
-                    Ok(StepOutcome::Complete(Err(batch
-                        .failure
-                        .take()
-                        .ok_or(RunError::Exhausted)?)))
-                } else {
-                    self.batch = Some(batch);
-                    Ok(StepOutcome::InProgress)
-                }
-            }
-            other => {
-                self.batch = Some(batch);
-                other.map(|_| StepOutcome::InProgress)
-            }
+        if batch.failure.is_some() {
+            settle_ports(&mut self.inputs, &mut batch.input_active, context);
+            settle_ports(&mut self.outputs, &mut batch.output_active, context);
+        } else if let Err(error) = self.advance(context, &mut batch) {
+            batch.fail(error);
+        }
+        if batch.ready_phase().is_some() {
+            self.batch = Some(batch);
+            StepOutcome::InProgress
+        } else {
+            StepOutcome::Complete(match batch.failure {
+                Some(error) => Err(error),
+                None => Ok(batch.receipts),
+            })
         }
     }
 }
+
 impl<S, P, T, I, V, J, O, E> Fan<S, P, T, I, V, J, O, E> {
     fn advance<C>(
         &mut self,
         context: &mut C,
         batch: &mut FanState<I, V, J, O, E>,
-    ) -> StepResult<(), BranchError<E>>
+    ) -> Result<(), BranchError<E>>
     where
         S: Stage<C, Input = I, Output = V, Error = E>,
-        T: Stage<C, Input = J, Output = O, Error = S::Error>,
-        P: FanPolicy<V, J, S::Error>,
+        T: Stage<C, Input = J, Output = O, Error = E>,
+        P: FanPolicy<V, J, E>,
     {
         if batch.inputs.len() != self.inputs.len() {
-            return Ok(StepOutcome::Complete(Err(BranchError::InputCount {
+            return Err(BranchError::InputCount {
                 expected: self.inputs.len(),
                 actual: batch.inputs.len(),
-            })));
+            });
         }
         batch.prepare_outputs(self.outputs.len());
-        let Some(phase) = batch.ready_phase() else {
-            return Ok(StepOutcome::Complete(Ok(())));
-        };
-        match phase {
-            Phase::Inputs => {
-                match self.advance_inputs(context, batch)? {
-                    StepOutcome::Complete(Ok(())) | StepOutcome::InProgress => {}
-                    StepOutcome::Complete(Err(error)) => {
-                        return Ok(StepOutcome::Complete(Err(BranchError::Application(error))));
+        match batch.ready_phase() {
+            None => return Ok(()),
+            Some(Phase::Inputs) => {
+                for (((port, input), value), active) in self
+                    .inputs
+                    .iter_mut()
+                    .zip(&mut batch.inputs)
+                    .zip(&mut batch.values)
+                    .zip(&mut batch.input_active)
+                {
+                    if *active && let StepOutcome::Complete(result) = port.step(context, input) {
+                        *active = false;
+                        *value = Some(result.map_err(BranchError::Application)?);
                     }
                 }
                 batch.phase = Phase::Plan;
             }
-            Phase::Plan => {
+            Some(Phase::Plan) => {
                 let available: Vec<_> = batch.output_active.iter().map(|active| !active).collect();
-                let result = self
+                let plan = self
                     .policy
                     .plan(&batch.values, &available)
-                    .map_err(BranchError::Application)
-                    .and_then(|plan| plan.validate(&batch.values, &available));
-                let plan = match result {
-                    Ok(plan) => plan,
-                    Err(error) => return Ok(StepOutcome::Complete(Err(error))),
-                };
+                    .map_err(BranchError::Application)?
+                    .validate(&batch.values, &available)?;
                 if !plan.inputs.is_empty() {
                     let mut selected = Vec::with_capacity(plan.inputs.len());
                     for index in plan.inputs {
@@ -129,33 +120,35 @@ impl<S, P, T, I, V, J, O, E> Fan<S, P, T, I, V, J, O, E> {
                             .values
                             .get_mut(index)
                             .and_then(Option::take)
-                            .ok_or(RunError::Exhausted)?;
+                            .ok_or(BranchError::Unavailable { index })?;
                         selected.push(value);
                     }
-                    let routed = match self.policy.route(selected) {
-                        Ok(routed) => routed,
-                        Err(error) => {
-                            return Ok(StepOutcome::Complete(Err(BranchError::Application(error))));
-                        }
-                    };
+                    let routed = self
+                        .policy
+                        .route(selected)
+                        .map_err(BranchError::Application)?;
                     if routed.len() != plan.outputs.len() {
-                        return Ok(StepOutcome::Complete(Err(BranchError::OutputCount {
+                        return Err(BranchError::OutputCount {
                             expected: plan.outputs.len(),
                             actual: routed.len(),
-                        })));
+                        });
                     }
                     for (index, input) in plan.outputs.into_iter().zip(routed) {
-                        let output = batch.outputs.get_mut(index).ok_or(RunError::Exhausted)?;
-                        *output = Some(input);
-                        *batch
-                            .output_active
+                        let (output, active) = batch
+                            .outputs
                             .get_mut(index)
-                            .ok_or(RunError::Exhausted)? = true;
+                            .zip(batch.output_active.get_mut(index))
+                            .ok_or(BranchError::InvalidIndex {
+                                index,
+                                ports: self.outputs.len(),
+                            })?;
+                        *output = Some(input);
+                        *active = true;
                     }
                 }
                 batch.phase = Phase::Outputs;
             }
-            Phase::Outputs => {
+            Some(Phase::Outputs) => {
                 for (index, ((port, output), active)) in self
                     .outputs
                     .iter_mut()
@@ -163,60 +156,24 @@ impl<S, P, T, I, V, J, O, E> Fan<S, P, T, I, V, J, O, E> {
                     .zip(&mut batch.output_active)
                     .enumerate()
                 {
-                    if *active {
-                        match port.step(context, output)? {
-                            StepOutcome::InProgress => {}
-                            StepOutcome::Complete(Ok(value)) => {
-                                batch.receipts.push((index, value));
-                                *active = false;
-                            }
-                            StepOutcome::Complete(Err(error)) => {
-                                *active = false;
-                                return Ok(StepOutcome::Complete(Err(BranchError::Application(
-                                    error,
-                                ))));
-                            }
-                        }
+                    if *active && let StepOutcome::Complete(result) = port.step(context, output) {
+                        *active = false;
+                        batch
+                            .receipts
+                            .push((index, result.map_err(BranchError::Application)?));
                     }
                 }
                 batch.phase = Phase::Inputs;
             }
         }
-        if batch.ready_phase().is_none() {
-            return Ok(StepOutcome::Complete(Ok(())));
-        }
-        Ok(StepOutcome::InProgress)
+        Ok(())
     }
-    fn advance_inputs<C>(
-        &mut self,
-        context: &mut C,
-        batch: &mut FanState<I, V, J, O, E>,
-    ) -> StepResult<(), S::Error>
-    where
-        S: Stage<C, Input = I, Output = V, Error = E>,
-    {
-        for (((port, input), value), active) in self
-            .inputs
-            .iter_mut()
-            .zip(&mut batch.inputs)
-            .zip(&mut batch.values)
-            .zip(&mut batch.input_active)
-        {
-            if *active {
-                match port.step(context, input)? {
-                    StepOutcome::InProgress => {}
-                    StepOutcome::Complete(Ok(output)) => {
-                        *value = Some(output);
-                        *active = false;
-                    }
-                    StepOutcome::Complete(Err(error)) => {
-                        *active = false;
-                        return Ok(StepOutcome::Complete(Err(error)));
-                    }
-                }
-            }
-        }
+}
 
-        Ok(StepOutcome::Complete(Ok(())))
+fn settle_ports<C, S: Stage<C>>(ports: &mut [S], active: &mut [bool], context: &mut C) {
+    for (port, active) in ports.iter_mut().zip(active) {
+        if *active && matches!(port.step(context, &mut None), StepOutcome::Complete(_)) {
+            *active = false;
+        }
     }
 }

@@ -1,4 +1,4 @@
-use crate::{Fan, FanPolicy, Stage, StepResult};
+use crate::{Fan, FanPolicy, Stage, StepOutcome};
 mod arbitrate;
 pub use arbitrate::{Arbitrate, Arbitration};
 /// N-to-one specialization of the shared fan lifecycle.
@@ -23,7 +23,7 @@ where
         &mut self,
         context: &mut C,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         self.0.step(context, input)
     }
 }

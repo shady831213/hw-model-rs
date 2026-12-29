@@ -1,6 +1,6 @@
 //! Consumer-visible contract tests for explicitly stepped stages.
 
-use hw_model_pipeline::{Operation, RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{Operation, RunError, Stage, StepOutcome};
 
 #[derive(Debug, PartialEq, Eq)]
 struct OwnedOutput(String);
@@ -39,39 +39,41 @@ impl Stage<Context> for ContractStage {
         &mut self,
         context: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         if self.0.is_none() {
             let Some(input) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.0 = Some(Request {
                 state: State::Start,
                 completion: Some(input),
             });
         }
-        let mut request = self.0.take().ok_or(RunError::Exhausted)?;
+        let Some(mut request) = self.0.take() else {
+            return StepOutcome::InProgress;
+        };
         match request.state {
             State::Start => {
                 context.interactions += 1;
                 request.state = State::Waiting;
                 self.0 = Some(request);
-                Ok(StepOutcome::InProgress)
+                StepOutcome::InProgress
             }
             State::Waiting => {
                 request.state = State::Ready;
                 self.0 = Some(request);
-                Ok(StepOutcome::InProgress)
+                StepOutcome::InProgress
             }
             State::Ready => {
                 request.state = State::Finished;
                 request
                     .completion
                     .take()
-                    .map_or(Err(RunError::Exhausted), |value| {
-                        Ok(StepOutcome::Complete(value))
+                    .map_or(StepOutcome::InProgress, |value| {
+                        StepOutcome::Complete(value)
                     })
             }
-            State::Finished => Err(RunError::Exhausted),
+            State::Finished => StepOutcome::InProgress,
         }
     }
 }

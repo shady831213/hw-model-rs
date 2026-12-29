@@ -1,4 +1,4 @@
-use hw_model_pipeline::{PipelineExt, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{PipelineExt, Stage, StepOutcome};
 
 use super::fixtures::{Call, Context, Effect, Fault, Prepare, Reply};
 
@@ -65,10 +65,10 @@ fn newly_reached_preparation_unfinished_is_never_retried_in_a_step() {
 }
 
 #[test]
-fn preparation_failure_or_exhaustion_prevents_later_effect_interaction() {
+fn preparation_failure_or_backpressure_prevents_later_effect_interaction() {
     for (reply, expected) in [
         (Reply::Failure, Ok(StepOutcome::Complete(Err(Fault)))),
-        (Reply::Exhausted, Err(RunError::Exhausted)),
+        (Reply::InProgress, Ok(StepOutcome::InProgress)),
     ] {
         // Given: two preparation stages followed by an effect, with preparation stopping.
         let mut pipeline = Prepare::default()
@@ -81,19 +81,19 @@ fn preparation_failure_or_exhaustion_prevents_later_effect_interaction() {
             Ok(StepOutcome::InProgress)
         );
 
-        // When: preparation terminates after its first handoff.
+        // When: preparation stops after its first handoff.
         let outcome = state.step(&mut pipeline, &mut context);
 
-        // Then: its terminal result propagates and the effect stage is untouched.
+        // Then: its result propagates and the effect stage is untouched.
         assert_eq!(outcome, expected);
         assert_eq!(context.calls, [Call::Prepare(10), Call::Prepare(11)]);
     }
 }
 
 #[test]
-fn stage_completion_is_inert_while_raw_errors_retain_the_active_child() {
-    for reply in [Reply::Complete, Reply::Failure, Reply::Exhausted] {
-        // Given: a graph returning stage completion or a resumable call error.
+fn stage_completion_is_inert_while_stalls_retain_the_active_child() {
+    for reply in [Reply::Complete, Reply::Failure, Reply::InProgress] {
+        // Given: a graph returning stage completion or backpressure.
         let mut pipeline = Prepare::default().then(Effect::default());
         let mut input = Some(10);
         let mut context = Context {
@@ -102,25 +102,29 @@ fn stage_completion_is_inert_while_raw_errors_retain_the_active_child() {
         };
         assert_eq!(
             pipeline.step(&mut context, &mut input),
-            Ok(StepOutcome::InProgress)
+            StepOutcome::InProgress
         );
-        let terminal = pipeline.step(&mut context, &mut input);
-        assert!(matches!(
-            terminal,
-            Ok(StepOutcome::Complete(_)) | Err(RunError::Exhausted)
-        ));
+        let first = pipeline.step(&mut context, &mut input);
+        assert_eq!(
+            first,
+            match reply {
+                Reply::Complete => StepOutcome::Complete(Ok(12)),
+                Reply::Failure => StepOutcome::Complete(Err(Fault)),
+                Reply::InProgress => StepOutcome::InProgress,
+            }
+        );
 
         // When: the graph is stepped again without a new input.
-        let outcome = pipeline.step(&mut context, &mut input);
-
-        // Then: completed children stay idle while the raw-error child resumes in place.
+        assert_eq!(
+            pipeline.step(&mut context, &mut input),
+            StepOutcome::InProgress
+        );
         match reply {
-            Reply::Exhausted => {
-                assert_eq!(outcome, Err(RunError::Exhausted));
+            Reply::InProgress => {
                 context.effect_reply = Reply::Complete;
                 assert_eq!(
                     pipeline.step(&mut context, &mut input),
-                    Ok(StepOutcome::Complete(Ok(12)))
+                    StepOutcome::Complete(Ok(12))
                 );
                 assert_eq!(
                     context.calls,
@@ -133,15 +137,7 @@ fn stage_completion_is_inert_while_raw_errors_retain_the_active_child() {
                 );
             }
             Reply::Complete | Reply::Failure => {
-                assert_eq!(outcome, Ok(StepOutcome::InProgress));
                 assert_eq!(context.calls, [Call::Prepare(10), Call::Effect(11)]);
-            }
-            Reply::InProgress => {
-                assert_eq!(outcome, Ok(StepOutcome::InProgress));
-                assert_eq!(
-                    context.calls,
-                    [Call::Prepare(10), Call::Effect(11), Call::Effect(11)]
-                );
             }
         }
     }

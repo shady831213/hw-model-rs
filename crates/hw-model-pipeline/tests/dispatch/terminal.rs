@@ -46,8 +46,8 @@ fn policy_error_is_wrapped_once_before_destination_effects() {
     assert_eq!(context.attempts, []);
 }
 #[test]
-fn destination_error_or_exhaustion_makes_direct_state_terminal() {
-    // Given: either a business failure or call-contract violation in the output.
+fn destination_error_terminates_while_stall_resumes() {
+    // Given: either a business failure or backpressure in the output.
     for (behavior, expected) in [
         (
             Behavior::Error,
@@ -55,7 +55,7 @@ fn destination_error_or_exhaustion_makes_direct_state_terminal() {
                 "destination failed",
             )))),
         ),
-        (Behavior::Exhausted, Err(RunError::Exhausted)),
+        (Behavior::StallOnce, Ok(StepOutcome::InProgress)),
     ] {
         let mut hardware = FanOut::new(
             Source,
@@ -69,11 +69,17 @@ fn destination_error_or_exhaustion_makes_direct_state_terminal() {
         let mut state = hw_model_pipeline::Operation::new(request(0));
         let mut context = Context::default();
         // When: the failed output is advanced and the caller attempts reuse.
-        let result = finish(&mut hardware, &mut state, &mut context);
+        for _ in 0..2 {
+            assert_eq!(
+                state.step(&mut hardware, &mut context),
+                Ok(StepOutcome::InProgress)
+            );
+        }
+        let result = state.step(&mut hardware, &mut context);
         // Then: terminal state cannot repeat output effects.
         assert_eq!(result, expected);
         assert_eq!(context.attempts, [0]);
-        if expected.is_err() {
+        if matches!(expected, Ok(StepOutcome::InProgress)) {
             assert!(!state.is_complete());
             assert_eq!(
                 finish(&mut hardware, &mut state, &mut context),

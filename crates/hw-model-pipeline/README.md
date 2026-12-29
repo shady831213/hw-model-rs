@@ -6,11 +6,12 @@ or async runtime.
 
 `Stage<C>` maps an owned `Input` to an owned `Output`. Its transient processing
 state lives inside the stage instance; there is no public State type or start method.
-A bounded `step(context, &mut input_slot)` returns
-`StepResult<O,E> = Result<StepOutcome<O,E>, RunError>`. The only business outcomes
-are `InProgress` and `Complete(Result<O,E>)`. Completion transfers the value and
-leaves no unfinished work for that accepted input. `RunError::Exhausted` is a driving
-call error, never a stage result. There are no wait tokens or readiness interface.
+A bounded `step(context, &mut input_slot)` returns `StepOutcome<O, E>`.
+`InProgress` covers both active processing and backpressure. It lets the other
+ports in a fan advance even when a stage is waiting for one of them.
+`Complete(Result<O, E>)` transfers the result and releases the invocation.
+Only an external driver returns `StepResult<O, E>`, which adds `RunError` for
+budget exhaustion or attempts to drive a finished operation.
 
 The input slot is the ownership handshake. Taking its value accepts the request;
 a busy stage leaves a new offer untouched. It can continue accepted work with an
@@ -29,8 +30,8 @@ Combinators cannot force an unfinished child to become complete.
 continuation. Accepted intermediate state stays in the hardware even when an
 asynchronous driving future is canceled. Resuming uses the same hardware and
 operation, including any result retained across the mandatory terminal yield.
-A call error does not establish hardware completion: the operation and hardware
-retain their continuation for subsequent driving. Dropping a driving future is
+If the backend fails after running the interaction, resume with that same pair.
+A committed result is delivered once without another hardware interaction. Dropping a driving future is
 not a domain reset or a permission to reuse resources held by unfinished work.
 
 `Then<A,B,V>` buffers the upstream result V for downstream and returns `InProgress`;
@@ -39,7 +40,7 @@ slot is backpressured. A child returning `InProgress` retains its own state.
 After composition, drive the pipeline as a unit. Supply changing readiness or
 reset through the step context. The edge type V is inferred by construction
 and checked against both ports.
-`MapError` converts application errors without converting call errors.
+`MapError` converts the terminal error of its child.
 Independent hardware units belong in the application's top-level assembly and
 advance from the external tick. Their progress must not depend on how many
 internal steps another pipeline takes. The framework has no per-child-step
@@ -55,10 +56,19 @@ No separate producer trait or command-lifetime streaming combinator is required.
 
 ```toml
 [dependencies]
-hw-model-pipeline = "0.2.0"
+hw-model-pipeline = "0.3.0"
 ```
 
 Requires Rust 1.96 or later. The library uses `std` without third-party normal dependencies.
+
+### Upgrading from 0.2
+
+Change the return type of `Stage::step` from `StepResult<O, E>` to
+`StepOutcome<O, E>` and drop the outer `Ok(...)`. Return `InProgress` while
+waiting. Keep an unaccepted offer in the input slot or retain accepted work
+inside the stage. Use `Complete(Err(error))` when the invocation terminates.
+If downstream logic must handle a fault, pass it in the output value.
+`Operation`, executor and `AsyncInteractionBackend` signatures are unchanged.
 
 ### Upgrading from 0.1
 
@@ -115,8 +125,7 @@ On plan or child failure, the fan retains the first error, stops admitting new
 work and discards only its own unaccepted offers and buffered values. Already
 accepted children continue stepping until they complete. Only then does the fan
 return the retained error. This neither cancels those children nor rolls back
-their effects. A child call error preserves the batch and propagates to the driver;
-it is not proof that the child has terminated.
+their effects. A blocked child can delay error delivery until it completes.
 
 `FanIn::new(inputs, policy, output)` and
 `FanOut::new(input, policy, outputs)` are singleton-axis wrappers over
@@ -148,9 +157,8 @@ reducers after receipt collection compose as ordinary downstream stages.
 - `HardwareDriver<S,C>` owns external driving state for a hardware service whose
   input and output are both unit. It retains the current input/result receipt while
   unfinished work stays in the stage. Successful completion returns `InProgress`; the next external
-  step starts a fresh invocation. A stage error terminates the service. A raw call
-  error returns to the driver caller while retaining unfinished work; another call
-  resumes it without supplying a replacement input.
+  step starts a fresh invocation. A stage error terminates the service.
+  After delivery, repeated calls return `RunError::Exhausted`.
   It is not a `Stage` and cannot be inserted into a pipeline.
 - `ImmediateExecutor` advances steps until completion or its nonzero budget,
   returning `RunError::BudgetExhausted` without discarding unfinished work.

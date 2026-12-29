@@ -1,7 +1,7 @@
-//! Driving error receipts survive asynchronous cancellation without retiring hardware.
+//! Input ownership survives cancellation and backpressure.
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, HardwareDriver, Operation, RunError,
-    Stage, StepOutcome, StepResult,
+    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, HardwareDriver, Operation, Stage,
+    StepOutcome, StepResult,
 };
 use std::{
     future::{Future, ready},
@@ -45,31 +45,27 @@ impl Stage<Vec<&'static str>> for Recoverable {
         &mut self,
         effects: &mut Vec<&'static str>,
         input: &mut Option<()>,
-    ) -> StepResult<(), ()> {
+    ) -> StepOutcome<(), ()> {
         if std::mem::take(&mut self.reject_offer) {
             effects.push("rejected");
-            return Err(RunError::BudgetExhausted);
+            return StepOutcome::InProgress;
         }
         if std::mem::take(&mut self.accepted) {
             effects.push("completed");
-            return Ok(StepOutcome::Complete(if self.terminal_error {
-                Err(())
-            } else {
-                Ok(())
-            }));
+            return StepOutcome::Complete(if self.terminal_error { Err(()) } else { Ok(()) });
         }
         if input.take().is_some() {
             self.accepted = true;
             effects.push("accepted");
-            return Err(RunError::BudgetExhausted);
+            return StepOutcome::InProgress;
         }
-        Ok(StepOutcome::InProgress)
+        StepOutcome::InProgress
     }
 }
 
 #[tokio::test]
-async fn cancelled_operation_error_yield_retains_receipt_and_hardware_continuation() {
-    // Given: hardware accepts a request and reports a driving error.
+async fn cancelled_operation_resumes_with_the_same_input() {
+    // Given: hardware accepts a request and needs another step.
     let executor = AsyncExecutor::new(Backend::default());
     let mut hardware = Recoverable {
         accepted: false,
@@ -77,7 +73,7 @@ async fn cancelled_operation_error_yield_retains_receipt_and_hardware_continuati
         reject_offer: false,
     };
     let mut operation = Operation::new(());
-    // When: the error yield is cancelled before its receipt is delivered.
+    // When: the driver is cancelled after acceptance.
     let mut run = Box::pin(executor.run(&mut hardware, &mut operation));
     assert!(
         run.as_mut()
@@ -87,23 +83,30 @@ async fn cancelled_operation_error_yield_retains_receipt_and_hardware_continuati
     drop(run);
     assert!(!operation.is_complete());
     assert_eq!(
-        executor.run(&mut hardware, &mut operation).await,
-        Err(AsyncRunError::Run(RunError::BudgetExhausted))
+        *executor
+            .backend()
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ["accepted"]
     );
-    assert_eq!(*executor.backend().0.lock().unwrap(), ["accepted"]);
     let result = executor.run(&mut hardware, &mut operation).await;
-    // Then: the retained invocation completes exactly once after error delivery.
+    // Then: the retained invocation completes exactly once after resumption.
     assert_eq!(result, Ok(()));
     assert!(operation.is_complete());
     assert_eq!(
-        *executor.backend().0.lock().unwrap(),
+        *executor
+            .backend()
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
         ["accepted", "completed"]
     );
 }
 
 #[tokio::test]
-async fn cancelled_driver_error_yield_retains_receipt_and_hardware_continuation() {
-    // Given: a driver owns a service which can recover from a driving failure.
+async fn cancelled_driver_resumes_with_the_same_input() {
+    // Given: a driver owns an unfinished service.
     let executor = AsyncExecutor::new(Backend::default());
     let mut hardware = Recoverable {
         accepted: false,
@@ -111,7 +114,7 @@ async fn cancelled_driver_error_yield_retains_receipt_and_hardware_continuation(
         reject_offer: false,
     };
     let mut driver = HardwareDriver::new();
-    // When: cancellation occurs at the error yield, followed by two resumptions.
+    // When: cancellation occurs after admission.
     let mut run = Box::pin(executor.drive(&mut hardware, &mut driver));
     assert!(
         run.as_mut()
@@ -121,23 +124,30 @@ async fn cancelled_driver_error_yield_retains_receipt_and_hardware_continuation(
     drop(run);
     assert!(!driver.is_complete());
     assert_eq!(
-        executor.drive(&mut hardware, &mut driver).await,
-        Err(AsyncRunError::Run(RunError::BudgetExhausted))
+        *executor
+            .backend()
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ["accepted"]
     );
-    assert_eq!(*executor.backend().0.lock().unwrap(), ["accepted"]);
     let result = executor.drive(&mut hardware, &mut driver).await;
     // Then: only the later domain completion terminates the hardware invocation.
     assert_eq!(result, Err(AsyncRunError::Stage(())));
     assert!(driver.is_complete());
     assert_eq!(
-        *executor.backend().0.lock().unwrap(),
+        *executor
+            .backend()
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
         ["accepted", "completed"]
     );
 }
 
 #[test]
-fn driver_preserves_an_unaccepted_offer_after_raw_error() {
-    // Given: driving fails before the hardware accepts its offered request.
+fn driver_preserves_an_unaccepted_offer_across_backpressure() {
+    // Given: the first offer stalls before the hardware accepts its offered request.
     let mut hardware = Recoverable {
         accepted: false,
         terminal_error: true,
@@ -148,11 +158,11 @@ fn driver_preserves_an_unaccepted_offer_after_raw_error() {
     // When: driving is retried through rejection, acceptance and completion.
     assert_eq!(
         driver.step(&mut hardware, &mut effects),
-        Err(RunError::BudgetExhausted)
+        Ok(StepOutcome::InProgress)
     );
     assert_eq!(
         driver.step(&mut hardware, &mut effects),
-        Err(RunError::BudgetExhausted)
+        Ok(StepOutcome::InProgress)
     );
     let result = driver.step(&mut hardware, &mut effects);
     // Then: the original offer reaches hardware and completes once.

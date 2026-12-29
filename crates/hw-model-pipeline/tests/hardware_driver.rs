@@ -1,12 +1,12 @@
 //! External hardware driving boundaries.
 
-use hw_model_pipeline::{HardwareDriver, RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{HardwareDriver, RunError, Stage, StepOutcome};
 
 #[derive(Clone, Copy)]
 enum Finish {
     Success,
     Failure,
-    CallError,
+    Stall,
 }
 
 struct Service {
@@ -32,28 +32,28 @@ impl Stage<Vec<&'static str>> for Service {
         &mut self,
         log: &mut Vec<&'static str>,
         input: &mut Option<()>,
-    ) -> StepResult<(), Self::Error> {
+    ) -> StepOutcome<(), Self::Error> {
         if !self.accepted {
             let Some(()) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.accepted = true;
             log.push("accept");
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         log.push("finish");
         match self.finish {
             Finish::Success => {
                 self.accepted = false;
-                Ok(StepOutcome::Complete(Ok(())))
+                StepOutcome::Complete(Ok(()))
             }
             Finish::Failure => {
                 self.accepted = false;
-                Ok(StepOutcome::Complete(Err("failed")))
+                StepOutcome::Complete(Err("failed"))
             }
-            Finish::CallError => {
+            Finish::Stall => {
                 self.finish = Finish::Success;
-                Err(RunError::BudgetExhausted)
+                StepOutcome::InProgress
             }
         }
     }
@@ -83,11 +83,11 @@ fn successful_service_starts_fresh_only_on_the_next_external_step() {
 }
 
 #[test]
-fn failures_preserve_terminal_or_resumable_hardware_ownership() {
-    // Given: typed stage failure and raw call failure at a finite boundary.
+fn service_failure_terminates_while_a_stall_retains_ownership() {
+    // Given: typed stage failure and backpressure at a finite boundary.
     for (finish, expected) in [
         (Finish::Failure, Ok(StepOutcome::Complete(Err("failed")))),
-        (Finish::CallError, Err(RunError::BudgetExhausted)),
+        (Finish::Stall, Ok(StepOutcome::InProgress)),
     ] {
         let mut hardware = Service::new(finish);
         let mut driver = HardwareDriver::default();
@@ -97,11 +97,11 @@ fn failures_preserve_terminal_or_resumable_hardware_ownership() {
             Ok(StepOutcome::InProgress)
         );
 
-        // When: failure is delivered and callers try driving again.
+        // When: the service fails or stalls and callers try driving again.
         let failed = driver.step(&mut hardware, &mut log);
         let retried = driver.step(&mut hardware, &mut log);
 
-        // Then: failure is delivered once, and terminal hardware has no further effects.
+        // Then: the service fails or stalls once, and terminal hardware has no further effects.
         assert_eq!(failed, expected);
         match finish {
             Finish::Failure => {
@@ -109,7 +109,7 @@ fn failures_preserve_terminal_or_resumable_hardware_ownership() {
                 assert!(driver.is_complete());
                 assert_eq!(log, ["accept", "finish"]);
             }
-            Finish::CallError => {
+            Finish::Stall => {
                 assert_eq!(retried, Ok(StepOutcome::InProgress));
                 assert!(!driver.is_complete());
                 assert_eq!(log, ["accept", "finish", "finish"]);

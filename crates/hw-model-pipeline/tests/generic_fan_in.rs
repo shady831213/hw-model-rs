@@ -1,7 +1,6 @@
 //! Value reduction and complete-plan validation.
 use hw_model_pipeline::{
-    Arbitrate, Arbitration, BranchError, FanIn, FanPlan, FanPolicy, RunError, Stage, StepOutcome,
-    StepResult,
+    Arbitrate, Arbitration, BranchError, FanIn, FanPlan, FanPolicy, Stage, StepOutcome,
 };
 struct Number(u8);
 impl Stage<Vec<u8>> for Number {
@@ -12,12 +11,12 @@ impl Stage<Vec<u8>> for Number {
         &mut self,
         context: &mut Vec<u8>,
         input: &mut Option<()>,
-    ) -> StepResult<u8, Self::Error> {
+    ) -> StepOutcome<u8, Self::Error> {
         let Some(()) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         context.push(self.0);
-        Ok(StepOutcome::Complete(Ok(self.0)))
+        StepOutcome::Complete(Ok(self.0))
     }
 }
 struct Text;
@@ -29,11 +28,11 @@ impl Stage<Vec<u8>> for Text {
         &mut self,
         context: &mut Vec<u8>,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<String, Self::Error> {
+    ) -> StepOutcome<String, Self::Error> {
         context.push(100);
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?)))
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(Ok(value))
+        })
     }
 }
 struct Sum(Vec<usize>);
@@ -119,10 +118,10 @@ impl Stage<Vec<u8>> for Echo {
         &mut self,
         _: &mut Vec<u8>,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<u8, Self::Error> {
-        Ok(StepOutcome::Complete(Ok(state
-            .take()
-            .ok_or(RunError::Exhausted)?)))
+    ) -> StepOutcome<u8, Self::Error> {
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(Ok(value))
+        })
     }
 }
 #[test]

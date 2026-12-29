@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StepOutcome, StepResult, Then};
+use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StepOutcome, Then};
 
 #[derive(Debug, PartialEq, Eq)]
 struct OwnedInput(String, Rc<Cell<usize>>);
@@ -30,10 +30,10 @@ impl Stage<Context> for Upstream {
         &mut self,
         _: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         self.calls.set(self.calls.get() + 1);
-        state.take().map_or(Err(RunError::Exhausted), |value| {
-            Ok(StepOutcome::Complete(value))
+        state.take().map_or(StepOutcome::InProgress, |value| {
+            StepOutcome::Complete(value)
         })
     }
 }
@@ -59,10 +59,10 @@ impl Stage<Context> for Downstream {
         &mut self,
         _: &mut Context,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Self::Output, Self::Error> {
+    ) -> StepOutcome<Self::Output, Self::Error> {
         if self.pending.is_none() {
             let Some(input) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             input.1.set(input.1.get() + 1);
             self.pending = Some(DownstreamState {
@@ -70,17 +70,19 @@ impl Stage<Context> for Downstream {
                 input,
             });
         }
-        let mut state = self.pending.take().ok_or(RunError::Exhausted)?;
+        let Some(mut state) = self.pending.take() else {
+            return StepOutcome::InProgress;
+        };
         self.calls.set(self.calls.get() + 1);
         if state.pending_remaining == 0 {
-            Ok(StepOutcome::Complete(Ok(OwnedOutput(format!(
+            StepOutcome::Complete(Ok(OwnedOutput(format!(
                 "{} -> downstream output",
                 state.input.0
-            )))))
+            ))))
         } else {
             state.pending_remaining -= 1;
             self.pending = Some(state);
-            Ok(StepOutcome::InProgress)
+            StepOutcome::InProgress
         }
     }
 }

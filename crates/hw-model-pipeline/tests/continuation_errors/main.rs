@@ -1,47 +1,39 @@
-//! Accepted child continuations survive graph and driving failures.
+//! Accepted child continuations survive graph failures and budget exhaustion.
 use hw_model_pipeline::{
-    BranchError, Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StepOutcome, StepResult, Then,
+    BranchError, Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StepOutcome, Then,
 };
 mod settling;
 
 #[derive(Default)]
 struct Child {
     pending: Option<u8>,
-    raw: bool,
     immediate: bool,
-    raw_on_finish: bool,
+    stall_once: bool,
     finish_error: Option<u8>,
 }
 impl Stage<Vec<u8>> for Child {
     type Input = u8;
     type Output = u8;
     type Error = u8;
-    fn step(&mut self, effects: &mut Vec<u8>, input: &mut Option<u8>) -> StepResult<u8, u8> {
-        if self.raw {
-            self.raw = false;
-            self.pending = input.take();
-            return Err(RunError::Exhausted);
-        }
-        if self.pending.is_some() && std::mem::take(&mut self.raw_on_finish) {
-            return Err(RunError::BudgetExhausted);
+    fn step(&mut self, effects: &mut Vec<u8>, input: &mut Option<u8>) -> StepOutcome<u8, u8> {
+        if self.pending.is_some() && std::mem::take(&mut self.stall_once) {
+            return StepOutcome::InProgress;
         }
         if let Some(value) = self.pending.take() {
             effects.push(value);
-            return Ok(StepOutcome::Complete(
-                self.finish_error.map_or(Ok(value), Err),
-            ));
+            return StepOutcome::Complete(self.finish_error.map_or(Ok(value), Err));
         }
         if let Some(value) = input.take() {
             if value == 0 {
-                return Ok(StepOutcome::Complete(Err(value)));
+                return StepOutcome::Complete(Err(value));
             }
             if self.immediate {
                 effects.push(value);
-                return Ok(StepOutcome::Complete(Ok(value)));
+                return StepOutcome::Complete(Ok(value));
             }
             self.pending = Some(value);
         }
-        Ok(StepOutcome::InProgress)
+        StepOutcome::InProgress
     }
 }
 
@@ -74,18 +66,18 @@ fn policy_error_waits_for_accepted_input() {
     // When: planning fails while the second source owns work.
     assert_eq!(
         graph.step(&mut effects, &mut input),
-        Ok(StepOutcome::InProgress)
+        StepOutcome::InProgress
     );
     assert_eq!(
         graph.step(&mut effects, &mut input),
-        Ok(StepOutcome::InProgress)
+        StepOutcome::InProgress
     );
     assert_eq!(effects, [1]);
     let result = graph.step(&mut effects, &mut input);
     // Then: the first policy error arrives after the outstanding source completes.
     assert_eq!(
         result,
-        Ok(StepOutcome::Complete(Err(BranchError::Application(42))))
+        StepOutcome::Complete(Err(BranchError::Application(42)))
     );
     assert_eq!(effects, [1, 2]);
 }
@@ -117,7 +109,7 @@ fn output_error_settles_accepted_peer_and_withdraws_unaccepted_offer() {
     let mut effects = Vec::new();
     let mut input = Some(vec![1]);
     // When: the graph is driven through output failure to its terminal result.
-    let result = (0..8).find_map(|_| match graph.step(&mut effects, &mut input).unwrap() {
+    let result = (0..8).find_map(|_| match graph.step(&mut effects, &mut input) {
         StepOutcome::InProgress => None,
         StepOutcome::Complete(result) => Some(result),
     });
@@ -127,12 +119,12 @@ fn output_error_settles_accepted_peer_and_withdraws_unaccepted_offer() {
 }
 
 #[test]
-fn raw_fan_error_retains_accepted_child_and_unoffered_peer() {
+fn stalled_source_allows_later_peer_to_finish_first() {
     // Given: the first input accepts before reporting a driving error.
     let mut graph = Fan::new(
         vec![
             Child {
-                raw: true,
+                stall_once: true,
                 ..Child::default()
             },
             Child::default(),
@@ -142,18 +134,18 @@ fn raw_fan_error_retains_accepted_child_and_unoffered_peer() {
     );
     let mut effects = Vec::new();
     let mut input = Some(vec![3, 4]);
-    // When: driving resumes after the raw error.
+    // When: driving resumes while one child stalls.
     assert_eq!(
         graph.step(&mut effects, &mut input),
-        Err(RunError::Exhausted)
+        StepOutcome::InProgress
     );
-    let result = (0..8).find_map(|_| match graph.step(&mut effects, &mut input).unwrap() {
+    let result = (0..8).find_map(|_| match graph.step(&mut effects, &mut input) {
         StepOutcome::InProgress => None,
         StepOutcome::Complete(result) => Some(result),
     });
     // Then: both original requests finish once.
     assert_eq!(result, Some(Ok(vec![])));
-    assert_eq!(effects, [3, 4]);
+    assert_eq!(effects, [4, 3]);
 }
 struct Discard;
 impl FanPolicy<u8, u8, u8> for Discard {
@@ -185,17 +177,17 @@ fn fan_error_settles_accepted_peer_before_completion_and_reuse() {
     // When: the graph reports a domain error.
     assert_eq!(
         graph.step(&mut effects, &mut input),
-        Ok(StepOutcome::InProgress)
+        StepOutcome::InProgress
     );
     let result = graph.step(&mut effects, &mut input);
     // Then: accepted work completes before the error and hardware can be reused.
     assert_eq!(effects, [7]);
     assert_eq!(
         result,
-        Ok(StepOutcome::Complete(Err(BranchError::Application(0))))
+        StepOutcome::Complete(Err(BranchError::Application(0)))
     );
     input = Some(vec![8, 9]);
-    let result = (0..8).find_map(|_| match graph.step(&mut effects, &mut input).unwrap() {
+    let result = (0..8).find_map(|_| match graph.step(&mut effects, &mut input) {
         StepOutcome::InProgress => None,
         StepOutcome::Complete(result) => Some(result),
     });
@@ -204,21 +196,25 @@ fn fan_error_settles_accepted_peer_before_completion_and_reuse() {
 }
 
 #[test]
-fn raw_error_preserves_then_and_operation_continuation() {
-    // Given: a child accepts its offer before a driving failure.
+fn budget_exhaustion_preserves_then_and_operation_continuation() {
+    // Given: a child accepts its offer before the executor pauses.
     let mut graph = Then::new(
         Child {
-            raw: true,
+            stall_once: true,
             ..Child::default()
         },
         Child::default(),
     );
     let mut operation = Operation::new(5);
     let mut effects = Vec::new();
-    // When: the failure is delivered and the same operation resumes.
+    // When: the budget runs out and the same operation resumes.
     assert_eq!(
-        operation.step(&mut graph, &mut effects),
-        Err(RunError::Exhausted)
+        hw_model_pipeline::ImmediateExecutor::new(std::num::NonZeroUsize::MIN).run(
+            &mut graph,
+            &mut operation,
+            &mut effects
+        ),
+        Err(RunError::BudgetExhausted)
     );
     assert!(!operation.is_complete());
     let result = (0..8).find_map(

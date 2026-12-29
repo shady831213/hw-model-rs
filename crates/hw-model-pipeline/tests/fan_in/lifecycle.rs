@@ -82,18 +82,23 @@ fn terminal_outcomes_are_forwarded_and_direct_state_is_inert() {
         ),
         (
             Policy::Fixed,
-            Accept::new(super::sources::Behavior::Exhausted),
-            Err(RunError::Exhausted),
+            Accept::new(super::sources::Behavior::StallOnce),
+            Ok(StepOutcome::InProgress),
         ),
     ] {
         let mut hardware = FanIn::new(vec![Candidate(0)], policy, accept);
         let mut state = hw_model_pipeline::Operation::new(vec![()]);
         let mut context = Context::with_jobs(&[0]);
         // When: each terminal outcome is encountered.
-        let result = finish(&mut hardware, &mut state, &mut context);
+        let mut result = state.step(&mut hardware, &mut context);
+        for _ in 0..3 {
+            if matches!(result, Ok(StepOutcome::InProgress)) {
+                result = state.step(&mut hardware, &mut context);
+            }
+        }
         // Then: the original failure remains distinguishable and repeated stepping is inert.
         assert_eq!(result, expected);
-        if expected.is_err() {
+        if matches!(expected, Ok(StepOutcome::InProgress)) {
             assert!(!state.is_complete());
             assert!(matches!(
                 finish(&mut hardware, &mut state, &mut context),

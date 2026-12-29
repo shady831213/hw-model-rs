@@ -1,4 +1,4 @@
-use hw_model_pipeline::{RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{Stage, StepOutcome};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) enum Reply {
@@ -6,16 +6,14 @@ pub(super) enum Reply {
     Complete,
     InProgress,
     Failure,
-    Exhausted,
 }
 
 impl Reply {
-    const fn outcome(self, input: u32) -> StepResult<u32, Fault> {
+    const fn outcome(self, input: u32) -> StepOutcome<u32, Fault> {
         match self {
-            Self::Complete => Ok(StepOutcome::Complete(Ok(input + 1))),
-            Self::InProgress => Ok(StepOutcome::InProgress),
-            Self::Failure => Ok(StepOutcome::Complete(Err(Fault))),
-            Self::Exhausted => Err(RunError::Exhausted),
+            Self::Complete => StepOutcome::Complete(Ok(input + 1)),
+            Self::InProgress => StepOutcome::InProgress,
+            Self::Failure => StepOutcome::Complete(Err(Fault)),
         }
     }
 }
@@ -55,16 +53,16 @@ impl Stage<Context> for Prepare {
     type Output = u32;
     type Error = Fault;
 
-    fn step(&mut self, context: &mut Context, input: &mut Option<u32>) -> StepResult<u32, Fault> {
+    fn step(&mut self, context: &mut Context, input: &mut Option<u32>) -> StepOutcome<u32, Fault> {
         if self.pending.is_none() {
             self.pending = input.take();
         }
         let Some(value) = self.pending else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         context.calls.push(Call::Prepare(value));
         let result = self.reply.outcome(value);
-        if matches!(result, Ok(StepOutcome::Complete(_))) {
+        if matches!(result, StepOutcome::Complete(_)) {
             self.pending = None;
         }
         result
@@ -81,16 +79,16 @@ impl Stage<Context> for Effect {
     type Output = u32;
     type Error = Fault;
 
-    fn step(&mut self, context: &mut Context, input: &mut Option<u32>) -> StepResult<u32, Fault> {
+    fn step(&mut self, context: &mut Context, input: &mut Option<u32>) -> StepOutcome<u32, Fault> {
         if self.pending.is_none() {
             self.pending = input.take();
         }
         let Some(value) = self.pending else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         context.calls.push(Call::Effect(value));
         let result = context.effect_reply.outcome(value);
-        if matches!(result, Ok(StepOutcome::Complete(_))) {
+        if matches!(result, StepOutcome::Complete(_)) {
             self.pending = None;
         }
         result

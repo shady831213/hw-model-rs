@@ -45,19 +45,19 @@ impl Stage<usize> for BoundedWork {
     type Input = ();
     type Output = ();
     type Error = ();
-    fn step(&mut self, count: &mut usize, input: &mut Option<()>) -> StepResult<(), ()> {
+    fn step(&mut self, count: &mut usize, input: &mut Option<()>) -> StepOutcome<(), ()> {
         if !self.0 {
             let Some(()) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.0 = true;
         }
         *count += 1;
         if *count < 4 {
-            Ok(StepOutcome::InProgress)
+            StepOutcome::InProgress
         } else {
             self.0 = false;
-            Ok(StepOutcome::Complete(Ok(())))
+            StepOutcome::Complete(Ok(()))
         }
     }
 }
@@ -140,30 +140,30 @@ impl Drop for Retained {
 
 struct Terminal;
 
-struct CallFailure(bool);
+struct Delayed(bool);
 
-impl Stage<usize> for CallFailure {
+impl Stage<usize> for Delayed {
     type Input = ();
     type Output = ();
     type Error = ();
 
-    fn step(&mut self, count: &mut usize, input: &mut Option<()>) -> StepResult<(), ()> {
+    fn step(&mut self, count: &mut usize, input: &mut Option<()>) -> StepOutcome<(), ()> {
         if std::mem::take(&mut self.0) {
-            return Ok(StepOutcome::Complete(Ok(())));
+            return StepOutcome::Complete(Ok(()));
         }
         let Some(()) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         *count += 1;
         self.0 = true;
-        Err(RunError::BudgetExhausted)
+        StepOutcome::InProgress
     }
 }
 
 #[tokio::test]
-async fn cancelling_terminal_yield_retains_call_error_without_replaying_work() {
+async fn cancelling_after_input_acceptance_preserves_the_hardware_continuation() {
     let executor = AsyncExecutor::new(ReadyBackend(Mutex::new(0)));
-    let mut stage = CallFailure(false);
+    let mut stage = Delayed(false);
     let mut operation = Operation::new(());
     let mut run = Box::pin(executor.run(&mut stage, &mut operation));
     assert!(
@@ -172,10 +172,6 @@ async fn cancelling_terminal_yield_retains_call_error_without_replaying_work() {
             .is_pending()
     );
     drop(run);
-    assert_eq!(
-        executor.run(&mut stage, &mut operation).await,
-        Err(AsyncRunError::Run(RunError::BudgetExhausted))
-    );
     assert_eq!(*executor.backend().0.lock().expect("context lock"), 1);
     assert!(!operation.is_complete());
     assert_eq!(executor.run(&mut stage, &mut operation).await, Ok(()));
@@ -192,16 +188,15 @@ impl Stage<usize> for Terminal {
         &mut self,
         count: &mut usize,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<Receipt, Receipt> {
+    ) -> StepOutcome<Receipt, Receipt> {
         let Some(mut state) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         *count += 1;
         state
             .result
             .take()
-            .map(StepOutcome::Complete)
-            .ok_or(RunError::Exhausted)
+            .map_or(StepOutcome::InProgress, StepOutcome::Complete)
     }
 }
 

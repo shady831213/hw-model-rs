@@ -1,6 +1,6 @@
 //! Reusable hardware and separately retained request lifecycle checks.
 
-use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StepOutcome};
 
 #[derive(Default)]
 struct Accumulator {
@@ -16,13 +16,13 @@ impl Stage<Context> for Accumulator {
         &mut self,
         _: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<String, String> {
+    ) -> StepOutcome<String, String> {
         match state.take() {
             Some(input) => {
                 self.calls += 1;
-                Ok(StepOutcome::Complete(Ok(format!("{input}/{}", self.calls))))
+                StepOutcome::Complete(Ok(format!("{input}/{}", self.calls)))
             }
-            None => Err(RunError::Exhausted),
+            None => StepOutcome::InProgress,
         }
     }
 }
@@ -76,20 +76,20 @@ impl Stage<Context> for Publication {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<(), String> {
+    ) -> StepOutcome<(), String> {
         if context.reset {
             state.take();
-            return Ok(StepOutcome::Complete(Err("reset".to_owned())));
+            return StepOutcome::Complete(Err("reset".to_owned()));
         }
         if !context.ready {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         match state.take() {
             Some(record) => {
                 context.records.push(record);
-                Ok(StepOutcome::Complete(Ok(())))
+                StepOutcome::Complete(Ok(()))
             }
-            None => Err(RunError::Exhausted),
+            None => StepOutcome::InProgress,
         }
     }
 }

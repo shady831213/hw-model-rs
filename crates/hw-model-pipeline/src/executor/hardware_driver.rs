@@ -1,6 +1,6 @@
 use std::convert::Infallible;
 
-use crate::{Operation, RunError, Stage, StepOutcome, StepResult};
+use crate::{RunError, Stage, StepOutcome, StepResult};
 
 /// External driving state for successive finite unit-input, unit-output services.
 ///
@@ -27,22 +27,19 @@ use crate::{Operation, RunError, Stage, StepOutcome, StepResult};
 /// }
 /// ```
 pub struct HardwareDriver<S: Stage<C, Input = (), Output = ()>, C> {
-    state: DriverState<S, C>,
-    run_error: Option<RunError>,
+    state: DriverState<S::Error>,
 }
 
-enum DriverState<S: Stage<C, Input = (), Output = ()>, C> {
-    Ready,
-    Running(Operation<S, C>),
-    Complete(Option<S::Error>),
+enum DriverState<E> {
+    Running(Option<()>),
+    Complete(Option<E>),
 }
 
 impl<S: Stage<C, Input = (), Output = ()>, C> HardwareDriver<S, C> {
     /// Creates a driver without starting an invocation or touching hardware.
     pub const fn new() -> Self {
         Self {
-            state: DriverState::Ready,
-            run_error: None,
+            state: DriverState::Running(Some(())),
         }
     }
 
@@ -53,28 +50,24 @@ impl<S: Stage<C, Input = (), Output = ()>, C> HardwareDriver<S, C> {
 
     /// Performs one bounded hardware step, starting a service when needed.
     ///
-    /// Successful service completion returns `InProgress`; a new invocation
-    /// starts only on a later call. Stage errors terminate the driver. Call errors
-    /// are delivered once and retain the invocation for subsequent driving.
+    /// Successful completion returns `InProgress`. A new invocation starts
+    /// only on a later call. Stage errors terminate the driver and are
+    /// delivered once. Further calls return [`RunError::Exhausted`].
     pub fn step(&mut self, hardware: &mut S, context: &mut C) -> StepResult<(), S::Error> {
         match self.advance(hardware, context)? {
             StepOutcome::InProgress => Ok(StepOutcome::InProgress),
-            StepOutcome::Complete(Ok(())) => match self.take_failure() {
-                Some(Ok(error)) => Ok(StepOutcome::Complete(Err(error))),
-                Some(Err(error)) => Err(error),
-                None => Err(RunError::Exhausted),
-            },
+            StepOutcome::Complete(Ok(())) => self
+                .take_failure()
+                .map(|error| StepOutcome::Complete(Err(error)))
+                .ok_or(RunError::Exhausted),
             StepOutcome::Complete(Err(error)) => match error {},
         }
     }
 
-    pub(super) fn take_failure(&mut self) -> Option<Result<S::Error, RunError>> {
-        if let Some(error) = self.run_error.take() {
-            return Some(Err(error));
-        }
+    pub(super) const fn take_failure(&mut self) -> Option<S::Error> {
         match &mut self.state {
-            DriverState::Complete(failure) => failure.take().map(Ok),
-            DriverState::Ready | DriverState::Running(_) => None,
+            DriverState::Complete(failure) => failure.take(),
+            DriverState::Running(_) => None,
         }
     }
 
@@ -83,41 +76,21 @@ impl<S: Stage<C, Input = (), Output = ()>, C> HardwareDriver<S, C> {
         hardware: &mut S,
         context: &mut C,
     ) -> StepResult<(), Infallible> {
-        if self.run_error.is_some() {
-            return Ok(StepOutcome::Complete(Ok(())));
+        match &mut self.state {
+            DriverState::Complete(None) => return Err(RunError::Exhausted),
+            DriverState::Complete(Some(_)) => {}
+            DriverState::Running(input) => match hardware.step(context, input) {
+                StepOutcome::InProgress => return Ok(StepOutcome::InProgress),
+                StepOutcome::Complete(Ok(())) => {
+                    *input = Some(());
+                    return Ok(StepOutcome::InProgress);
+                }
+                StepOutcome::Complete(Err(error)) => {
+                    self.state = DriverState::Complete(Some(error));
+                }
+            },
         }
-        let mut operation = match std::mem::replace(&mut self.state, DriverState::Complete(None)) {
-            DriverState::Ready => Operation::new(()),
-            DriverState::Running(operation) => operation,
-            DriverState::Complete(failure) => {
-                let pending = failure.is_some();
-                self.state = DriverState::Complete(failure);
-                return if pending {
-                    Ok(StepOutcome::Complete(Ok(())))
-                } else {
-                    Err(RunError::Exhausted)
-                };
-            }
-        };
-        match operation.step(hardware, context) {
-            Ok(StepOutcome::InProgress) => {
-                self.state = DriverState::Running(operation);
-                Ok(StepOutcome::InProgress)
-            }
-            Ok(StepOutcome::Complete(Ok(()))) => {
-                self.state = DriverState::Ready;
-                Ok(StepOutcome::InProgress)
-            }
-            Ok(StepOutcome::Complete(Err(error))) => {
-                self.state = DriverState::Complete(Some(error));
-                Ok(StepOutcome::Complete(Ok(())))
-            }
-            Err(error) => {
-                self.state = DriverState::Running(operation);
-                self.run_error = Some(error);
-                Ok(StepOutcome::Complete(Ok(())))
-            }
-        }
+        Ok(StepOutcome::Complete(Ok(())))
     }
 }
 

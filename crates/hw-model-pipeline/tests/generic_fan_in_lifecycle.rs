@@ -1,7 +1,5 @@
 //! Retained owned values and child failures during gathering.
-use hw_model_pipeline::{
-    BranchError, FanIn, FanPlan, FanPolicy, RunError, Stage, StepOutcome, StepResult,
-};
+use hw_model_pipeline::{BranchError, FanIn, FanPlan, FanPolicy, RunError, Stage, StepOutcome};
 #[derive(Default)]
 struct Context {
     consumed: Vec<u8>,
@@ -19,10 +17,10 @@ impl Stage<Context> for Source {
     type Input = ();
     type Output = Owned;
     type Error = u8;
-    fn step(&mut self, context: &mut Context, input: &mut Option<()>) -> StepResult<Owned, u8> {
+    fn step(&mut self, context: &mut Context, input: &mut Option<()>) -> StepOutcome<Owned, u8> {
         if matches!(self.1, SourceState::Done) {
             let Some(()) = input.take() else {
-                return Ok(StepOutcome::InProgress);
+                return StepOutcome::InProgress;
             };
             self.1 = SourceState::New;
         }
@@ -31,27 +29,27 @@ impl Stage<Context> for Source {
             SourceState::New => {
                 context.consumed.push(self.0);
                 match self.0 {
-                    0 => Ok(StepOutcome::Complete(Ok(Owned("first".into())))),
+                    0 => StepOutcome::Complete(Ok(Owned("first".into()))),
                     1 => {
                         *state = SourceState::Waiting(Owned("second".into()));
-                        Ok(StepOutcome::InProgress)
+                        StepOutcome::InProgress
                     }
-                    2 => Ok(StepOutcome::Complete(Err(42))),
+                    2 => StepOutcome::Complete(Err(42)),
                     _ => {
                         *state = SourceState::Waiting(Owned("resumed".into()));
-                        Err(RunError::Exhausted)
+                        StepOutcome::InProgress
                     }
                 }
             }
             SourceState::Waiting(value) => {
                 if context.released {
-                    Ok(StepOutcome::Complete(Ok(value)))
+                    StepOutcome::Complete(Ok(value))
                 } else {
                     *state = SourceState::Waiting(value);
-                    Ok(StepOutcome::InProgress)
+                    StepOutcome::InProgress
                 }
             }
-            SourceState::Done => Err(RunError::Exhausted),
+            SourceState::Done => StepOutcome::InProgress,
         }
     }
 }
@@ -85,10 +83,12 @@ impl Stage<Context> for Sink {
         &mut self,
         context: &mut Context,
         state: &mut Option<Self::Input>,
-    ) -> StepResult<String, u8> {
-        let value = state.take().ok_or(RunError::Exhausted)?;
+    ) -> StepOutcome<String, u8> {
+        let Some(value) = state.take() else {
+            return StepOutcome::InProgress;
+        };
         context.outputs += 1;
-        Ok(StepOutcome::Complete(Ok(value)))
+        StepOutcome::Complete(Ok(value))
     }
 }
 #[test]
@@ -155,14 +155,14 @@ fn reducer_failure_terminalizes_without_output_effects() {
     );
 }
 #[test]
-fn child_failure_and_exhaustion_stop_later_input_effects() {
+fn only_terminal_failure_stops_later_input_admission() {
     // Given: a completed branch precedes a failing source and a later source.
     for (id, expected) in [
         (
             2,
             Ok(StepOutcome::Complete(Err(BranchError::Application(42)))),
         ),
-        (3, Err(RunError::Exhausted)),
+        (3, Ok(StepOutcome::InProgress)),
     ] {
         let mut hardware = FanIn::new(
             vec![
@@ -175,11 +175,15 @@ fn child_failure_and_exhaustion_stop_later_input_effects() {
         );
         let mut state = hw_model_pipeline::Operation::new(vec![(); 3]);
         let mut context = Context::default();
-        // When: the input sweep encounters the terminal child.
+        // When: the input sweep encounters a failing or stalled child.
         let result = state.step(&mut hardware, &mut context);
-        // Then: committed effects remain, later children are untouched, and invocation state is empty.
+        // Then: a stall lets the peer accept its input during this sweep.
         assert_eq!(result, expected);
-        assert_eq!(context.consumed, [0, id]);
+        if id == 2 {
+            assert_eq!(context.consumed, [0, id]);
+        } else {
+            assert_eq!(context.consumed, [0, id, 1]);
+        }
         assert_eq!(context.outputs, 0);
         assert_eq!(state.is_complete(), id == 2);
         if id == 3 {
