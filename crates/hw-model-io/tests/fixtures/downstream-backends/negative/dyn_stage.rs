@@ -1,4 +1,4 @@
-use hip::{PipelineExt, Stage, StepOutcome, StepResult};
+use hip::{PipelineExt, Stage, StepOutcome};
 
 struct Terminal;
 
@@ -6,11 +6,11 @@ impl Stage<()> for Terminal {
     type Input = ();
     type Output = ();
     type Error = ();
-    fn step(&mut self, _: &mut (), input: &mut Option<()>) -> StepResult<(), ()> {
-        Ok(match input.take() {
+    fn step(&mut self, _: &mut (), input: &mut Option<()>) -> StepOutcome<(), ()> {
+        match input.take() {
             Some(()) => StepOutcome::Complete(Ok(())),
             None => StepOutcome::InProgress,
-        })
+        }
     }
 }
 

@@ -30,12 +30,12 @@ impl Stage<Model> for Source {
         &mut self,
         model: &mut Model,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<u32, &'static str> {
+    ) -> StepOutcome<u32, &'static str> {
         let Some(input) = input.take() else {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         };
         model.upstream_calls += 1;
-        Ok(StepOutcome::Complete(Ok(input)))
+        StepOutcome::Complete(Ok(input))
     }
 }
 
@@ -53,22 +53,22 @@ impl Stage<Model> for Sink {
         &mut self,
         model: &mut Model,
         input: &mut Option<Self::Input>,
-    ) -> StepResult<u32, &'static str> {
+    ) -> StepOutcome<u32, &'static str> {
         if self.pending.is_none() {
             self.pending = input.take();
         }
         if self.pending.is_none() {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
         model.downstream_calls += 1;
         if model.readiness < 2 {
-            return Ok(StepOutcome::InProgress);
+            return StepOutcome::InProgress;
         }
-        Ok(StepOutcome::Complete(Ok(self
-            .pending
+        self.pending
             .take()
-            .ok_or(hip::RunError::Exhausted)?
-            + 22)))
+            .map_or(StepOutcome::InProgress, |value| {
+                StepOutcome::Complete(Ok(value + 22))
+            })
     }
 }
 
