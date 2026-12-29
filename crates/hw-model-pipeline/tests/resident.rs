@@ -1,6 +1,6 @@
 //! External hardware driving boundaries.
 
-use hw_model_pipeline::{HardwareDriver, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{Device, RunError, Stage, StepOutcome, device};
 
 #[derive(Clone, Copy)]
 enum Finish {
@@ -62,8 +62,7 @@ impl Stage<Vec<&'static str>> for Service {
 #[test]
 fn successful_service_starts_fresh_only_on_the_next_external_step() {
     // Given: a service accepts and finishes through separate bounded steps.
-    let mut hardware = Service::new(Finish::Success);
-    let mut driver = HardwareDriver::new();
+    let mut driver = device(Service::new(Finish::Success));
     let mut log = Vec::new();
 
     // When: external calls cross two finite service boundaries.
@@ -73,12 +72,12 @@ fn successful_service_starts_fresh_only_on_the_next_external_step() {
         vec!["accept", "finish", "accept"],
         vec!["accept", "finish", "accept", "finish"],
     ] {
-        let result = driver.step(&mut hardware, &mut log);
+        let result = driver.step(&mut log);
 
         // Then: each call performs one effect and successful driving stays live.
         assert_eq!(result, Ok(StepOutcome::InProgress));
         assert_eq!(log, expected);
-        assert!(!driver.is_complete());
+        assert!(!driver.is_stopped());
     }
 }
 
@@ -89,29 +88,25 @@ fn service_failure_terminates_while_a_stall_retains_ownership() {
         (Finish::Failure, Ok(StepOutcome::Complete(Err("failed")))),
         (Finish::Stall, Ok(StepOutcome::InProgress)),
     ] {
-        let mut hardware = Service::new(finish);
-        let mut driver = HardwareDriver::default();
+        let mut driver = device(Service::new(finish));
         let mut log = Vec::new();
-        assert_eq!(
-            driver.step(&mut hardware, &mut log),
-            Ok(StepOutcome::InProgress)
-        );
+        assert_eq!(driver.step(&mut log), Ok(StepOutcome::InProgress));
 
         // When: the service fails or stalls and callers try driving again.
-        let failed = driver.step(&mut hardware, &mut log);
-        let retried = driver.step(&mut hardware, &mut log);
+        let failed = driver.step(&mut log);
+        let retried = driver.step(&mut log);
 
         // Then: the service fails or stalls once, and terminal hardware has no further effects.
         assert_eq!(failed, expected);
         match finish {
             Finish::Failure => {
                 assert_eq!(retried, Err(RunError::Exhausted));
-                assert!(driver.is_complete());
+                assert!(driver.is_stopped());
                 assert_eq!(log, ["accept", "finish"]);
             }
             Finish::Stall => {
                 assert_eq!(retried, Ok(StepOutcome::InProgress));
-                assert!(!driver.is_complete());
+                assert!(!driver.is_stopped());
                 assert_eq!(log, ["accept", "finish", "finish"]);
             }
             Finish::Success => assert_eq!(retried, Ok(StepOutcome::InProgress)),

@@ -1,5 +1,9 @@
 # hw-model-pipeline
 
+**Active development.** The public API is unstable. Breaking changes may be
+frequent during the 0.x series. Pin a tested version and review migration
+notes before upgrading.
+
 `hw-model-pipeline` supplies statically composed, deterministic hardware
 value flow. It has no normal dependency on a device model, storage backend, locks,
 or async runtime.
@@ -52,11 +56,62 @@ advance it. Application occupancy and readiness state supplies backpressure;
 the top-level hardware assembly and external driver provide subsequent inputs.
 No separate producer trait or command-lifetime streaming combinator is required.
 
+## Driving independent devices
+
+Use `device(stage)` at an assembly boundary to keep one unit-input,
+unit-output stage paired with its restart state. A `Resident<S, C>` owns
+the stage or borrows it for the lifetime of the binding. Keep the same
+binding across ticks, suspensions and experiments. The context stays external.
+
+```rust
+use hw_model_pipeline::{Device, Stage, StepOutcome, device};
+
+struct Count;
+impl Stage<u32> for Count {
+    type Input = ();
+    type Output = ();
+    type Error = ();
+    fn step(&mut self, value: &mut u32, input: &mut Option<()>) -> StepOutcome<(), ()> {
+        let Some(()) = input.take() else { return StepOutcome::InProgress };
+        *value += 1;
+        StepOutcome::Complete(Ok(()))
+    }
+}
+
+let left = device(Count).on(|p: &mut (u32, u32)| &mut p.0);
+let right = device(Count).on(|p: &mut (u32, u32)| &mut p.1);
+let mut board = left.and(right);
+let mut state = (0, 0);
+assert_eq!(board.step(&mut state), Ok(StepOutcome::InProgress));
+assert_eq!(state, (1, 1));
+```
+
+Each tick advances the left device and then the right. A wait allows the
+next device to run. The first fault stops the group and preserves earlier
+effects. Grant shared resources through explicit arbitration. Select stable
+context fields with `on` and keep side effects out of the selector.
+
+`AsyncExecutor::drive(&mut board)` uses one backend interaction per
+tick. Resume with the same device after cancellation or backend failure.
+A saved fault can be collected with `take_failure()` without another tick.
+
+### Upgrading from 0.3
+
+- Replace the separate `HardwareDriver` and stage with one persistent
+  `let mut dut = device(stage);`. Use `device(&mut stage)` to keep ownership
+  elsewhere. Retain the same binding across calls and cancellations.
+- Import `Device`. Call `dut.step(&mut context)` or
+  `executor.drive(&mut dut).await`. The two-argument drive API was removed.
+- Use `dut.is_stopped()` to check for termination. A fault committed before
+  cancellation remains available through `take_failure()`, `step` or `drive`.
+  Each fault is delivered once.
+- Finite invocations still use `Stage`, `Operation` and `AsyncExecutor::run`.
+
 ## Dependency
 
 ```toml
 [dependencies]
-hw-model-pipeline = "0.3.0"
+hw-model-pipeline = "0.4.0"
 ```
 
 Requires Rust 1.96 or later. The library uses `std` without third-party normal dependencies.
@@ -154,12 +209,9 @@ reducers after receipt collection compose as ordinary downstream stages.
 ## Drivers
 
 - `StepExecutor` advances one bounded step.
-- `HardwareDriver<S,C>` owns external driving state for a hardware service whose
-  input and output are both unit. It retains the current input/result receipt while
-  unfinished work stays in the stage. Successful completion returns `InProgress`; the next external
-  step starts a fresh invocation. A stage error terminates the service.
-  After delivery, repeated calls return `RunError::Exhausted`.
-  It is not a `Stage` and cannot be inserted into a pipeline.
+- A `Resident` starts the next invocation on the tick after a success.
+  A fault stops the device. Once all faults are delivered, another step
+  returns `RunError::Exhausted`.
 - `ImmediateExecutor` advances steps until completion or its nonzero budget,
   returning `RunError::BudgetExhausted` without discarding unfinished work.
 - `AsyncExecutor` obtains closure-scoped context access from
@@ -167,8 +219,8 @@ reducers after receipt collection compose as ordinary downstream stages.
   cooperatively after every interaction, including incomplete and terminal steps.
   The backend's `yield_now` uses its scheduler's cooperative yield; Tokio adapters
   use `tokio::task::yield_now`. The backend has no hardware-wait protocol.
-  `run` drives one retained operation; `drive` uses a caller-owned `HardwareDriver`
-  to sustain finite hardware services. Cancellation preserves unfinished work,
+  `run` drives one retained operation; `drive` ticks a caller-owned `Device`
+  until it stops. Cancellation preserves unfinished work,
   completed effects, and terminal errors awaiting delivery after a yield.
 
 Context guards never escape synchronous interaction closures. Software interrupts,

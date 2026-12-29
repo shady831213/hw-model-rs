@@ -2,7 +2,7 @@ use super::{
     policy::Policy,
     sources::{Accept, Candidate, Context, Job, finish},
 };
-use hw_model_pipeline::{BranchError, FanIn, HardwareDriver, Stage, StepOutcome, Then};
+use hw_model_pipeline::{BranchError, Device, FanIn, Stage, StepOutcome, Then, device};
 struct Inputs;
 impl Stage<Context> for Inputs {
     type Input = ();
@@ -45,15 +45,11 @@ fn external_driver_preserves_round_robin_across_finite_invocations() {
         Policy::RoundRobin(1),
         Accept::new(super::sources::Behavior::Normal),
     );
-    let mut hardware = Then::new(Inputs, Then::new(fan, Next));
-    let mut driver = HardwareDriver::new();
+    let mut driver = device(Then::new(Inputs, Then::new(fan, Next)));
     let mut context = Context::with_jobs(&[0, 1, 2]);
     // When: the external driver advances until three finite invocations finish.
     for _ in 0..100 {
-        assert_eq!(
-            driver.step(&mut hardware, &mut context),
-            Ok(StepOutcome::InProgress)
-        );
+        assert_eq!(driver.step(&mut context), Ok(StepOutcome::InProgress));
         if context.updates == 3 {
             break;
         }

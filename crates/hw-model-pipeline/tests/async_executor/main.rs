@@ -2,8 +2,9 @@
 
 /// Asynchronous execution fixture with controlled wakeups.
 pub mod backend;
-mod hardware_driver;
+mod device;
 mod receipts;
+mod resident;
 
 use std::{
     future::Future,

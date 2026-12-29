@@ -1,4 +1,7 @@
-use crate::{AsyncInteractionBackend, HardwareDriver, Operation, RunError, Stage};
+use crate::{
+    AsyncInteractionBackend, Device, Operation, RunError, Stage, StepOutcome, device::sealed::Tick,
+};
+use std::convert::Infallible;
 
 /// A statically dispatched asynchronous pipeline executor.
 #[derive(Debug)]
@@ -17,38 +20,41 @@ impl<B> AsyncExecutor<B> {
         &self.backend
     }
 
-    /// Drives finite hardware services, yielding after every bounded interaction.
+    /// Drive a device or subsystem continuously, with one interaction per tick.
     ///
-    /// # Cancel safety
-    /// Hardware retains accepted work; the caller's driver retains pending input
-    /// and terminal errors across cancellation, including the final yield.
-    /// Completed service effects are never replayed on resumption.
-    pub async fn drive<C, S>(
-        &self,
-        hardware: &mut S,
-        driver: &mut HardwareDriver<S, C>,
-    ) -> Result<(), AsyncRunError<B::Error, S::Error>>
+    /// For a bounded callback use [`Device::step`]. If an interaction fails after
+    /// executing its closure, the caller gets [`AsyncRunError::BackendInteraction`]
+    /// first. The device retains any fault committed by that closure.
+    ///
+    /// After cancellation, retain the device and resume it. A fault is saved
+    /// before the backend returns, including across the final yield. A stopped
+    /// device delivers one pending fault per call without another interaction.
+    pub async fn drive<C, D>(&self, device: &mut D) -> Result<(), AsyncRunError<B::Error, D::Error>>
     where
         B: AsyncInteractionBackend<C> + Sync,
-        S: Stage<C, Input = (), Output = ()> + Send,
-        S::Error: Send,
+        D: Device<C> + Send + ?Sized,
+        D::Error: Send,
     {
-        loop {
-            if let Some(failure) = driver.take_failure() {
-                return Err(AsyncRunError::Stage(failure));
-            }
-            if driver.is_complete() {
-                return Err(AsyncRunError::Run(RunError::Exhausted));
-            }
+        while !device.is_stopped() {
             let outcome = self
                 .backend
-                .interact(|context| driver.advance(hardware, context))
+                .interact(|ctx| {
+                    device.advance(Tick(ctx));
+                    Ok::<StepOutcome<(), Infallible>, _>(if device.is_stopped() {
+                        StepOutcome::Complete(Ok(()))
+                    } else {
+                        StepOutcome::InProgress
+                    })
+                })
                 .await
                 .map_err(AsyncRunError::BackendInteraction)?;
             self.backend.yield_now().await;
-            // The driver owns the receipt across cancellation at the yield.
             let _ = outcome.map_err(AsyncRunError::Run)?;
         }
+        Err(device.take_failure().map_or(
+            AsyncRunError::Run(RunError::Exhausted),
+            AsyncRunError::Stage,
+        ))
     }
 
     /// Drives a retained operation, yielding cooperatively after every interaction.

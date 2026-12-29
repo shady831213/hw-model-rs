@@ -1,7 +1,7 @@
 //! Input ownership survives cancellation and backpressure.
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, HardwareDriver, Operation, Stage,
-    StepOutcome, StepResult,
+    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, Device, Operation, Stage, StepOutcome,
+    StepResult, device,
 };
 use std::{
     future::{Future, ready},
@@ -108,21 +108,20 @@ async fn cancelled_operation_resumes_with_the_same_input() {
 async fn cancelled_driver_resumes_with_the_same_input() {
     // Given: a driver owns an unfinished service.
     let executor = AsyncExecutor::new(Backend::default());
-    let mut hardware = Recoverable {
+    let mut driver = device(Recoverable {
         accepted: false,
         terminal_error: true,
         reject_offer: false,
-    };
-    let mut driver = HardwareDriver::new();
+    });
     // When: cancellation occurs after admission.
-    let mut run = Box::pin(executor.drive(&mut hardware, &mut driver));
+    let mut run = Box::pin(executor.drive(&mut driver));
     assert!(
         run.as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
             .is_pending()
     );
     drop(run);
-    assert!(!driver.is_complete());
+    assert!(!driver.is_stopped());
     assert_eq!(
         *executor
             .backend()
@@ -131,10 +130,10 @@ async fn cancelled_driver_resumes_with_the_same_input() {
             .unwrap_or_else(std::sync::PoisonError::into_inner),
         ["accepted"]
     );
-    let result = executor.drive(&mut hardware, &mut driver).await;
+    let result = executor.drive(&mut driver).await;
     // Then: only the later domain completion terminates the hardware invocation.
     assert_eq!(result, Err(AsyncRunError::Stage(())));
-    assert!(driver.is_complete());
+    assert!(driver.is_stopped());
     assert_eq!(
         *executor
             .backend()
@@ -148,23 +147,16 @@ async fn cancelled_driver_resumes_with_the_same_input() {
 #[test]
 fn driver_preserves_an_unaccepted_offer_across_backpressure() {
     // Given: the first offer stalls before the hardware accepts its offered request.
-    let mut hardware = Recoverable {
+    let mut driver = device(Recoverable {
         accepted: false,
         terminal_error: true,
         reject_offer: true,
-    };
-    let mut driver = HardwareDriver::new();
+    });
     let mut effects = Vec::new();
     // When: driving is retried through rejection, acceptance and completion.
-    assert_eq!(
-        driver.step(&mut hardware, &mut effects),
-        Ok(StepOutcome::InProgress)
-    );
-    assert_eq!(
-        driver.step(&mut hardware, &mut effects),
-        Ok(StepOutcome::InProgress)
-    );
-    let result = driver.step(&mut hardware, &mut effects);
+    assert_eq!(driver.step(&mut effects), Ok(StepOutcome::InProgress));
+    assert_eq!(driver.step(&mut effects), Ok(StepOutcome::InProgress));
+    let result = driver.step(&mut effects);
     // Then: the original offer reaches hardware and completes once.
     assert_eq!(result, Ok(StepOutcome::Complete(Err(()))));
     assert_eq!(effects, ["rejected", "accepted", "completed"]);
