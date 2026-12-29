@@ -111,19 +111,21 @@ A saved fault can be collected with `take_failure()` without another tick.
 
 ```toml
 [dependencies]
-hw-model-pipeline = "0.4.0"
+hw-model-pipeline = "=0.4.0"
 ```
 
 Requires Rust 1.96 or later. The library uses `std` without third-party normal dependencies.
 
-### Upgrading from 0.2
+### Stage changes from 0.2 to 0.3
 
 Change the return type of `Stage::step` from `StepResult<O, E>` to
 `StepOutcome<O, E>` and drop the outer `Ok(...)`. Return `InProgress` while
 waiting. Keep an unaccepted offer in the input slot or retain accepted work
 inside the stage. Use `Complete(Err(error))` when the invocation terminates.
 If downstream logic must handle a fault, pass it in the output value.
-`Operation`, executor and `AsyncInteractionBackend` signatures are unchanged.
+The finite `Operation` API and `AsyncInteractionBackend` remain unchanged.
+When moving directly to 0.4, also migrate continuous driving as described
+in [Upgrading from 0.3](#upgrading-from-03).
 
 ### Upgrading from 0.1
 
