@@ -1,6 +1,6 @@
 use crate::{Fan, FanPolicy, Stage, StepOutcome};
 mod dispatch;
-pub use dispatch::{Dispatch, Route};
+pub use dispatch::{Dispatch, Route, RouteFn, dispatch};
 /// One-to-M specialization of the shared fan lifecycle.
 #[derive(Debug)]
 pub struct FanOut<S, P, T, I, V, J, O, E>(Fan<S, P, T, I, V, J, O, E>);

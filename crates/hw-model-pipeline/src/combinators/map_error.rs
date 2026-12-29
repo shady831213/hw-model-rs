@@ -1,4 +1,10 @@
 use crate::{Stage, StepOutcome};
+
+/// Convert a terminal stage error using [`MapError::new`] without adding a step.
+pub const fn map_error<S, F>(stage: S, map: F) -> MapError<S, F> {
+    MapError::new(stage, map)
+}
+
 /// Changes application errors without changing the driving call contract.
 #[derive(Debug)]
 pub struct MapError<S, F> {

@@ -1,6 +1,6 @@
 use crate::{Fan, FanPolicy, Stage, StepOutcome};
 mod arbitrate;
-pub use arbitrate::{Arbitrate, Arbitration};
+pub use arbitrate::{Arbitrate, Arbitration, SelectFn, arbitrate, arbitrate_snapshots};
 /// N-to-one specialization of the shared fan lifecycle.
 #[derive(Debug)]
 pub struct FanIn<S, P, T, I, V, J, O, E>(Fan<S, P, T, I, V, J, O, E>);

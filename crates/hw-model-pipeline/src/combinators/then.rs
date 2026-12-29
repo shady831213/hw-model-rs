@@ -1,4 +1,10 @@
-use crate::{Stage, StepOutcome};
+use crate::{MapError, Stage, StepOutcome};
+
+/// Connect two stages using the same edge buffer as [`Then::new`].
+/// Unlike [`PipelineExt::then`], this can defer choosing a context until use.
+pub const fn then<A, B, V>(upstream: A, downstream: B) -> Then<A, B, V> {
+    Then::new(upstream, downstream)
+}
 
 /// Connects two stages and owns their intermediate value and progress.
 ///
@@ -100,6 +106,14 @@ pub trait PipelineExt<C>: Stage<C> + Sized {
         B: Stage<C, Input = Self::Output, Error = Self::Error>,
     {
         Then::new(self, downstream)
+    }
+
+    /// Convert a terminal stage error without introducing another step.
+    fn map_err<E, F>(self, map: F) -> MapError<Self, F>
+    where
+        F: FnMut(Self::Error) -> E,
+    {
+        MapError::new(self, map)
     }
 }
 impl<C, S: Stage<C>> PipelineExt<C> for S {}

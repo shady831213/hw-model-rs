@@ -55,3 +55,35 @@ impl<V, E, A: Arbitration<V, E>> FanPolicy<V, V, E> for Arbitrate<A> {
             .collect())
     }
 }
+
+/// A closure implementing [`Arbitration`] for [`arbitrate()`] or [`arbitrate_snapshots`].
+#[derive(Debug)]
+pub struct SelectFn<F>(F);
+
+impl<V, E, F> Arbitration<V, E> for SelectFn<F>
+where
+    F: FnMut(&[Option<V>]) -> Result<Option<usize>, E>,
+{
+    fn select(&mut self, values: &[Option<V>]) -> Result<Option<usize>, E> {
+        (self.0)(values)
+    }
+}
+
+/// Select one buffered value at a time, retaining unselected values.
+/// Returning `Ok(None)` allows another attempt. Selection gives no feedback
+/// about subsequent acceptance by the output stage.
+pub const fn arbitrate<V, E, F>(select: F) -> Arbitrate<SelectFn<F>>
+where
+    F: FnMut(&[Option<V>]) -> Result<Option<usize>, E>,
+{
+    Arbitrate::new(SelectFn(select))
+}
+
+/// Wait for all observations and discard every unselected snapshot.
+/// Returning `Ok(None)` consumes the entire round, as in [`Arbitrate::snapshots`].
+pub const fn arbitrate_snapshots<V, E, F>(select: F) -> Arbitrate<SelectFn<F>>
+where
+    F: FnMut(&[Option<V>]) -> Result<Option<usize>, E>,
+{
+    Arbitrate::snapshots(SelectFn(select))
+}

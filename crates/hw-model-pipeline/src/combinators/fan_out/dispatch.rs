@@ -31,3 +31,25 @@ impl<V, E, R: Route<V, E>> FanPolicy<V, V, E> for Dispatch<R> {
         Ok(values)
     }
 }
+
+/// A closure implementing [`Route`] for [`dispatch()`].
+#[derive(Debug)]
+pub struct RouteFn<F>(F);
+
+impl<V, E, F> Route<V, E> for RouteFn<F>
+where
+    F: FnMut(&V) -> Result<usize, E>,
+{
+    fn target(&mut self, value: &V) -> Result<usize, E> {
+        (self.0)(value)
+    }
+}
+
+/// Select a destination by borrowing a completed value. Planning may visit
+/// the same value again while its destination is busy.
+pub const fn dispatch<V, E, F>(target: F) -> Dispatch<RouteFn<F>>
+where
+    F: FnMut(&V) -> Result<usize, E>,
+{
+    Dispatch::new(RouteFn(target))
+}

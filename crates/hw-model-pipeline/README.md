@@ -56,6 +56,71 @@ advance it. Application occupancy and readiness state supplies backpressure;
 the top-level hardware assembly and external driver provide subsequent inputs.
 No separate producer trait or command-lifetime streaming combinator is required.
 
+## Composing stages with functions
+
+Use a named `impl Stage<C>` for a reusable component. For a local step,
+`stage_fn` forwards the context and the original input slot to an `FnMut`.
+The closure chooses when to take the input. It may borrow local state or
+retain an accepted value until a later step. Keep the same stage while it
+has work in flight.
+
+```rust
+use hw_model_pipeline::{Operation, PipelineExt, StepOutcome::*, stage_fn};
+
+let widen = stage_fn(|ready: &mut bool, slot: &mut Option<u8>| {
+    if !*ready { return InProgress; }
+    let Some(value) = slot.take() else { return InProgress };
+    Complete(Ok::<_, ()>(u16::from(value)))
+});
+let encode = stage_fn(|_: &mut bool, slot: &mut Option<u16>| {
+    let Some(value) = slot.take() else { return InProgress };
+    Complete(Ok(value.to_le_bytes()))
+});
+let mut path = widen.then(encode).map_err(|()| "encode failed");
+let mut op = Operation::new(42);
+let mut ready = false;
+assert_eq!(op.step(&mut path, &mut ready), Ok(InProgress));
+ready = true;
+assert_eq!(op.step(&mut path, &mut ready), Ok(InProgress));
+assert_eq!(op.step(&mut path, &mut ready), Ok(Complete(Ok([42, 0]))));
+```
+
+`then(a, b)` and `map_error(stage, f)` construct the same concrete types as
+`Then::new` and `MapError::new`. They defer context selection until use.
+This helps when both stages accept any context and the compiler cannot
+infer the context for a method call. Error mapping runs once on a terminal
+stage failure. Driver and backend errors stay with their respective drivers.
+
+`fan`, `fan_in` and `fan_out` collect their ports from arrays, vectors or
+iterators in order at construction. They accept existing `FanPolicy`
+implementations, including policies that change the payload type.
+
+```rust
+use hw_model_pipeline::{Operation, StepOutcome::*, arbitrate, fan_in, stage_fn};
+let pass = || stage_fn(|(): &mut (), slot: &mut Option<u8>| {
+    let Some(value) = slot.take() else { return InProgress };
+    Complete(Ok::<_, ()>(value))
+});
+let first = arbitrate(|values| Ok(values.iter().position(Option::is_some)));
+let mut path = fan_in([pass(), pass()], first, pass());
+let mut op = Operation::new(vec![7, 9]);
+let mut result = InProgress;
+for _ in 0..16 {
+    result = op.step(&mut path, &mut ()).unwrap();
+    if matches!(result, Complete(_)) { break; }
+}
+assert_eq!(result, Complete(Ok(vec![(0, 7), (0, 9)])));
+```
+
+- `arbitrate(select)` retains unselected work. `Ok(None)` lets it retry.
+- `arbitrate_snapshots(select)` waits for all observations and discards
+  every unselected value. `Ok(None)` discards the whole round.
+- `dispatch(target)` selects an output by index. A busy port can cause
+  another planning attempt with the same value.
+
+Selection happens before output acceptance. Keep any bookkeeping that
+depends on a successful transfer at the stage that observes acceptance.
+
 ## Driving independent devices
 
 Use `device(stage)` at an assembly boundary to keep one unit-input,
@@ -111,7 +176,7 @@ A saved fault can be collected with `take_failure()` without another tick.
 
 ```toml
 [dependencies]
-hw-model-pipeline = "=0.4.0"
+hw-model-pipeline = "=0.4.1"
 ```
 
 Requires Rust 1.96 or later. The library uses `std` without third-party normal dependencies.

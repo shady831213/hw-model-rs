@@ -56,3 +56,38 @@ impl<C, S: Stage<C>> Stage<C> for &mut S {
         S::step(self, context, input)
     }
 }
+
+/// A stage whose step is implemented by a function or closure. See [`stage_fn`].
+#[derive(Debug)]
+pub struct StageFn<F, I> {
+    step: F,
+    input: std::marker::PhantomData<fn(I)>,
+}
+
+/// Adapt one bounded step to a [`Stage`].
+///
+/// The closure sees the original input slot on every step, including empty
+/// slots. It decides when to accept the offer and keeps any continuation in
+/// its captures. Supply parameter types when inference needs a hint.
+///
+/// The context is bound on the [`Stage`] implementation so a single adapter
+/// can work with a fresh borrow in its context on every call.
+pub const fn stage_fn<I, F>(step: F) -> StageFn<F, I> {
+    StageFn {
+        step,
+        input: std::marker::PhantomData,
+    }
+}
+
+impl<C, I, O, E, F> Stage<C> for StageFn<F, I>
+where
+    F: FnMut(&mut C, &mut Option<I>) -> StepOutcome<O, E>,
+{
+    type Input = I;
+    type Output = O;
+    type Error = E;
+
+    fn step(&mut self, context: &mut C, input: &mut Option<I>) -> StepOutcome<O, E> {
+        (self.step)(context, input)
+    }
+}
