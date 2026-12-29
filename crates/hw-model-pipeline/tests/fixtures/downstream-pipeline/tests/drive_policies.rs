@@ -193,3 +193,29 @@ fn same_static_pipeline_has_literal_policy_parity_without_replay()
     );
     Ok(())
 }
+
+#[test]
+fn a_named_source_can_feed_a_borrowing_step_from_the_registry() {
+    use hip::{StepOutcome::*, stage_fn, then};
+
+    let mut model = Model::default();
+    let mut seen = Vec::new();
+    let sink = stage_fn(|model: &mut Model, slot: &mut Option<u32>| {
+        if model.readiness == 0 {
+            return InProgress;
+        }
+        let Some(word) = slot.take() else {
+            return InProgress;
+        };
+        seen.push(word);
+        Complete(Ok(()))
+    });
+    let mut path = then(Source, sink);
+    let mut op = Operation::new(17);
+    assert_eq!(op.step(&mut path, &mut model), Ok(InProgress));
+    assert_eq!(op.step(&mut path, &mut model), Ok(InProgress));
+    model.readiness = 1;
+    assert_eq!(op.step(&mut path, &mut model), Ok(Complete(Ok(()))));
+    assert_eq!(model.upstream_calls, 1);
+    assert_eq!(seen, [17]);
+}
