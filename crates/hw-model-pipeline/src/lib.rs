@@ -1,5 +1,6 @@
 #![doc = include_str!("../README.md")]
 mod backend;
+pub mod channel;
 mod combinators;
 pub mod device;
 mod executor;

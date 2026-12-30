@@ -1,6 +1,6 @@
 [package]
 name = "hw-model-pipeline"
-version = "0.5.0"
+version = "0.5.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,4 +20,4 @@ all-features = true
 workspace = true
 
 [dev-dependencies]
-tokio = { version = "1.49", default-features = false, features = ["macros", "rt"] }
+tokio = { version = "1.49", default-features = false, features = ["macros", "rt", "sync", "time"] }

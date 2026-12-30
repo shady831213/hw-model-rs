@@ -122,6 +122,41 @@ assert_eq!(result, Complete(Ok(vec![(0, 7), (0, 9)])));
 Selection happens before output acceptance. Keep any bookkeeping that
 depends on a successful transfer at the stage that observes acceptance.
 
+## Connecting devices with channels
+
+Create a single producer and a single consumer with `channel(capacity)`.
+Both endpoints implement `Stage` for any context. A sender takes its input
+only when a transfer succeeds. A positive capacity bounds the FIFO. With
+zero capacity the receiver must first post a receive. A successful send
+satisfies that post even if the receiver collects the value on a later tick.
+
+A local closure can sit between two endpoints. Each stage advances on
+its own tick, and the output keeps the transformed value under pressure.
+
+```
+use hw_model_pipeline::channel::channel;
+use hw_model_pipeline::{Device, PipelineExt, StepOutcome, device, stage_fn};
+
+let (mut submit, input) = channel(1);
+let (output, mut collect) = channel(1);
+let double = stage_fn(|(): &mut (), input: &mut Option<u32>| {
+    let Some(x) = input.take() else { return StepOutcome::InProgress };
+    StepOutcome::Complete(Ok(x * 2))
+});
+let mut relay = device(input.then(double).then(output));
+
+assert!(submit.try_send(&mut Some(21)).unwrap());
+for _ in 0..3 { // receive, double, send
+    assert_eq!(relay.step(&mut ()), Ok(StepOutcome::InProgress));
+}
+assert_eq!(collect.try_recv(), Ok(Some(42)));
+```
+
+Each change is immediately visible to the next call. Device order can affect
+the number of ticks a transfer takes. A channel does not advance a clock or
+wake a peer. Dropping the sender lets the receiver drain accepted data.
+Dropping the receiver discards pending deliveries and disconnects the sender.
+
 ## Driving independent devices
 
 Use `device(stage)` at an assembly boundary to keep one unit-input,
@@ -199,7 +234,7 @@ contexts. This lets you build a graph before choosing the context that drives it
 
 ```toml
 [dependencies]
-hw-model-pipeline = "=0.5.0"
+hw-model-pipeline = "=0.5.1"
 ```
 
 Requires Rust 1.96 or later. The library uses `std` without third-party normal dependencies.
