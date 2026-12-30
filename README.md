@@ -38,6 +38,13 @@ The individual READMEs include usage examples. The libraries originated in
 and [earlier release records](https://github.com/shady831213/pdma/blob/3b6aa98f8a2e8eab39a024344178b93fd5fa687a/model/modeling/docs/publishing.md)
 remain available there.
 
+## Examples
+
+Run `cargo run --locked -p hw-model-pipeline --example channel` to see each
+send complete before the accumulator changes. The [example guide](examples/)
+traces the ticks and links to the sync and async transaction models, host
+I/O, C loader and PCIe plugins. The two system examples stay unpublished.
+
 ## Development
 
 The workspace uses Rust 2024 and supports Rust 1.96. Run the compile-fail suite
@@ -68,7 +75,7 @@ sources, run their tests and execute the release-mode binaries.
 
 ## Publishing
 
-Review and test a clean commit. Use `cargo +1.96.0 package --workspace --exclude hw-model-host-io --exclude hw-model-pipeline-ffi --exclude hw-model-qemu-pcie --locked --all-features` to verify the
+Review and test a clean commit. Use `cargo +1.96.0 package --workspace --exclude hw-model-host-io --exclude hw-model-pipeline-ffi --exclude hw-model-qemu-pcie --exclude transaction-model --exclude pcie --locked --all-features` to verify the
 release archives, and inspect the normalized manifests and included files.
 Publish changed prerequisites before dependents. The schema library pins its
 macro crate exactly, and the software environment depends on IO and IRQ.

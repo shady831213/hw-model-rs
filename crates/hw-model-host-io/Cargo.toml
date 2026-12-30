@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 publish = false
 readme = "README.md"
-include = ["src/**", "tests/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml"]
+include = ["src/**", "tests/**", "examples/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml"]
 description = "Asynchronous service ports and fixed-size frames for model hosts"
 keywords = ["hardware", "modeling"]
 categories = ["development-tools"]
@@ -20,3 +20,11 @@ tokio = { version = "1", features = ["io-util", "rt", "sync"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros"] }
+
+[[example]]
+name = "service"
+test = true
+
+[[example]]
+name = "framed"
+test = true

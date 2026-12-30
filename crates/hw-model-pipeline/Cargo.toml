@@ -21,3 +21,19 @@ workspace = true
 
 [dev-dependencies]
 tokio = { version = "1.49", default-features = false, features = ["macros", "rt", "sync", "time"] }
+
+[[example]]
+name = "group_then"
+test = true
+
+[[example]]
+name = "finite_batch"
+test = true
+
+[[example]]
+name = "two_stage"
+test = true
+
+[[example]]
+name = "channel"
+test = true

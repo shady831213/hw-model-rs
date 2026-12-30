@@ -1,0 +1,42 @@
+[package]
+name = "transaction-model"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+host = ["dep:hw-model-host-io", "dep:tokio"]
+
+[dependencies]
+hw-model-pipeline = { path = "../../crates/hw-model-pipeline" }
+hw-model-host-io = { path = "../../crates/hw-model-host-io", optional = true }
+tokio = { version = "1", features = ["macros", "rt", "sync", "net", "io-util", "time"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[[example]]
+name = "transactions"
+test = true
+
+[[example]]
+name = "transactions_async"
+test = true
+
+[[example]]
+name = "duplex"
+test = true
+
+[[bin]]
+name = "resident-host"
+required-features = ["host"]
+
+[[example]]
+name = "dual_node"
+test = true
+
+[lints]
+workspace = true

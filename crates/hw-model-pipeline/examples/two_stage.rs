@@ -55,3 +55,8 @@ fn main() {
         StepOutcome::Complete(Ok([42, 0]))
     );
 }
+
+#[test]
+fn transfers_the_accepted_word_once() {
+    main();
+}

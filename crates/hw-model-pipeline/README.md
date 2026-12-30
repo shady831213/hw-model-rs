@@ -351,11 +351,16 @@ device wakeup policy, memory ownership, lifecycle rules, and application schedul
 remain with their existing owners. Infinite hardware activity is driven externally
 through finite services; fan itself is a finite invocation mechanism.
 
-## Standalone example
+## Standalone examples
 
 Run `cargo run --example two_stage -p hw-model-pipeline` to compose a
 byte-widening stage with a little-endian encoder. The first external step accepts
 the value; the second delivers the encoded bytes. Both stages use only the public
 pipeline API and the standard library.
+
+Run `cargo run --locked -p hw-model-pipeline --example channel` to observe a
+zero-capacity channel and a resident accumulator over six ticks. Substitute
+`finite_batch` to compare per-lane progress with whole-batch completion or
+`group_then` to join two finite replies before publishing a report.
 
 Licensed under MIT OR Apache-2.0, at your option; see LICENSE-MIT and LICENSE-APACHE.

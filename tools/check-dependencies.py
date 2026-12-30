@@ -19,12 +19,17 @@ def dependencies(package, feature_flag):
 def main():
     metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1", "--no-deps"))
     experimental = {"hw-model-host-io", "hw-model-pipeline-ffi", "hw-model-qemu-pcie"}
+    examples = {"transaction-model", "pcie"}
     for pkg in metadata["packages"]:
         name = pkg["name"]
-        if name in experimental and pkg["publish"] != []:
-            raise SystemExit(f"{name} must stay unpublished during host integration")
-        forbidden = {dep for dep in dependencies(name, "--all-features")
-                     if dep.startswith("pdma-model-")}
+        if name in experimental | examples and pkg["publish"] != []:
+            raise SystemExit(f"{name} must stay unpublished")
+        normal = dependencies(name, "--all-features")
+        forbidden = {dep for dep in normal if dep.startswith("pdma-model-")}
+        if name not in examples:
+            forbidden |= normal & examples
+        if name not in experimental | examples:
+            forbidden |= normal & experimental
         if forbidden:
             raise SystemExit(f"{name} imports downstream packages: {sorted(forbidden)}")
 

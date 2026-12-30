@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "examples/transaction-model",
+    "examples/pcie",
     "crates/hw-model-pipeline",
     "crates/hw-model-pipeline-ffi",
     "crates/hw-model-qemu-pcie",

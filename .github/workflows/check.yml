@@ -17,6 +17,7 @@ jobs:
       - run: python3 tools/check-dependencies.py
       - run: cargo test --workspace --locked
       - run: cargo test --workspace --all-features --locked
+      - run: cargo build --locked --examples -p hw-model-qemu-pcie -p pcie
       - run: bash crates/hw-model-pipeline-ffi/tests/c/run.sh
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo doc --workspace --all-features --locked --no-deps

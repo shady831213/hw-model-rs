@@ -154,3 +154,17 @@ calling QEMU thread waits for its reply under the BQL, then executes any
 memory access. Callbacks must return in bounded time without calling back
 into QEMU or waiting for another host event. MMIO without the BQL and
 synchronous DMA reentry to the same function are rejected.
+
+## Endpoint examples
+
+Run `cargo test --locked -p hw-model-qemu-pcie --examples` without QEMU.
+Build the plugins with `cargo build --locked -p hw-model-qemu-pcie --examples`.
+Use `binding=pcie-endpoint-v2` and select the corresponding profile.
+
+| Plugin under `target/debug/examples/` | Profile | BAR 0 interface |
+| --- | --- | --- |
+| [libregister_device.so](examples/register_device.rs) | `register` | Read or write one 32-bit word at offset 0. |
+| [libdma_device.so](examples/dma_device.rs) | `dma` | Write an aligned bus address at offset 0. Read status at 8 and the fetched word at 16, all 64-bit accesses. |
+
+The DMA example permits one outstanding read. Status moves from idle (0)
+through busy (1) to done (2) or failed (3). Only completion delivers data.

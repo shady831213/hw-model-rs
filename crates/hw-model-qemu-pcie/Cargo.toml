@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 publish = false
 readme = "README.md"
-include = ["src/**", "tests/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml", "qemu/**", "tools/integrate-qemu.py"]
+include = ["src/**", "tests/**", "examples/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml", "qemu/**", "tools/integrate-qemu.py"]
 description = "QEMU PCIe endpoint binding for hardware model plugins"
 keywords = ["hardware", "modeling"]
 categories = ["development-tools"]
@@ -18,3 +18,13 @@ workspace = true
 [dependencies]
 hw-model-pipeline-ffi = { path = "../hw-model-pipeline-ffi", version = "=0.1.0" }
 rustix = { version = "1", features = ["event"] }
+
+[[example]]
+name = "register_device"
+test = true
+crate-type = ["cdylib"]
+
+[[example]]
+name = "dma_device"
+test = true
+crate-type = ["cdylib"]

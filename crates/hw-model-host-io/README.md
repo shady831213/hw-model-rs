@@ -24,3 +24,10 @@ the frame.
 
 Run `cargo test --locked -p hw-model-host-io` for the backpressure, cancellation
 and framing checks.
+
+## Runnable examples
+
+Run `cargo run --locked -p hw-model-host-io --example service` to see who
+retains a pending request. The [framing example](examples/framed.rs) moves
+a word through a one-byte stream. Run it with
+`cargo run --locked -p hw-model-host-io --example framed`.

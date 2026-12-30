@@ -36,3 +36,9 @@ the host process without isolation or a timeout.
 
 Run `bash crates/hw-model-pipeline-ffi/tests/c/run.sh` on Linux to exercise
 the C loader, a mismatched plugin, output capacity checks and variable replies.
+
+## Runnable example
+
+From the repository root, run `bash crates/hw-model-pipeline-ffi/tests/c/run.sh`
+to build and load the [accumulator](examples/accumulator.rs) and check how
+the C host rejects an incompatible plugin.
