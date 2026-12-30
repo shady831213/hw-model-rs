@@ -1,6 +1,6 @@
 //! External hardware driving boundaries.
 
-use hw_model_pipeline::{Device, RunError, Stage, StepOutcome, device};
+use hw_model_pipeline::{Device, RunError, Stage, StagePorts, StepOutcome, device};
 
 #[derive(Clone, Copy)]
 enum Finish {
@@ -23,11 +23,13 @@ impl Service {
     }
 }
 
-impl Stage<Vec<&'static str>> for Service {
+impl StagePorts for Service {
     type Input = ();
     type Output = ();
     type Error = &'static str;
+}
 
+impl Stage<Vec<&'static str>> for Service {
     fn step(
         &mut self,
         log: &mut Vec<&'static str>,

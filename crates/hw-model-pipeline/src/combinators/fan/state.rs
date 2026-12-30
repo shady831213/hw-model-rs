@@ -1,3 +1,4 @@
+use crate::StagePorts;
 #[derive(Debug)]
 pub(super) enum Phase {
     Inputs,
@@ -6,18 +7,19 @@ pub(super) enum Phase {
 }
 /// Stage-owned offers, completed values, active-child bits and output receipts.
 #[derive(Debug)]
-pub(super) struct FanState<S, V, T, O, E> {
-    pub(super) inputs: Vec<Option<S>>,
+pub(super) struct FanState<S: StagePorts, T: StagePorts> {
+    pub(super) inputs: Vec<Option<S::Input>>,
     pub(super) input_active: Vec<bool>,
-    pub(super) values: Vec<Option<V>>,
-    pub(super) outputs: Vec<Option<T>>,
+    pub(super) values: Vec<Option<S::Output>>,
+    pub(super) outputs: Vec<Option<T::Input>>,
     pub(super) output_active: Vec<bool>,
-    pub(super) receipts: Vec<(usize, O)>,
+    pub(super) receipts: Vec<(usize, T::Output)>,
     pub(super) phase: Phase,
-    pub(super) failure: Option<crate::BranchError<E>>,
+    pub(super) failure: Option<crate::BranchError<S::Error>>,
 }
-impl<S, V, T, O, E> FanState<S, V, T, O, E> {
-    pub(super) fn fail(&mut self, error: crate::BranchError<E>) {
+
+impl<S: StagePorts, T: StagePorts> FanState<S, T> {
+    pub(super) fn fail(&mut self, error: crate::BranchError<S::Error>) {
         if self.failure.is_none() {
             self.failure = Some(error);
         }
@@ -53,7 +55,7 @@ impl<S, V, T, O, E> FanState<S, V, T, O, E> {
         })
     }
 
-    pub(super) fn new(inputs: Vec<S>) -> Self {
+    pub(super) fn new(inputs: Vec<S::Input>) -> Self {
         Self {
             values: (0..inputs.len()).map(|_| None).collect(),
             input_active: vec![true; inputs.len()],

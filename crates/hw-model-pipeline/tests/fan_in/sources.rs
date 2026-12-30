@@ -1,10 +1,11 @@
-use hw_model_pipeline::{RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{RunError, Stage, StagePorts, StepOutcome, StepResult};
 use std::collections::VecDeque;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Job {
     pub channel: usize,
     pub value: u8,
 }
+
 #[derive(Default)]
 pub(super) struct Context {
     pub queues: Vec<VecDeque<Job>>,
@@ -15,6 +16,7 @@ pub(super) struct Context {
     pub updates: usize,
     pub reset: bool,
 }
+
 impl Context {
     pub(super) fn with_jobs(channels: &[usize]) -> Self {
         let count = channels.iter().max().map_or(0, |i| i + 1);
@@ -31,10 +33,13 @@ impl Context {
     }
 }
 pub(super) struct Candidate(pub usize);
-impl Stage<Context> for Candidate {
+impl StagePorts for Candidate {
     type Input = ();
     type Output = Option<usize>;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Candidate {
     fn step(
         &mut self,
         context: &mut Context,
@@ -64,6 +69,7 @@ pub(super) struct Accept {
     pub behavior: Behavior,
     pending: Option<AcceptState>,
 }
+
 impl Accept {
     pub(super) const fn new(behavior: Behavior) -> Self {
         Self {
@@ -72,10 +78,14 @@ impl Accept {
         }
     }
 }
-impl Stage<Context> for Accept {
+
+impl StagePorts for Accept {
     type Input = usize;
     type Output = Option<Job>;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Accept {
     fn step(
         &mut self,
         context: &mut Context,

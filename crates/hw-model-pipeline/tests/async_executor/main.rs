@@ -16,7 +16,7 @@ use std::{
 
 use hw_model_pipeline::{
     AsyncExecutor, AsyncRunError, ImmediateExecutor, Operation, PipelineExt, RunError, Stage,
-    StepExecutor, StepOutcome, Then,
+    StagePorts, StepExecutor, StepOutcome, Then,
 };
 
 type Context = Vec<&'static str>;
@@ -34,11 +34,13 @@ impl Leaf {
     }
 }
 
-impl Stage<Context> for Leaf {
+impl StagePorts for Leaf {
     type Input = &'static str;
     type Output = &'static str;
     type Error = &'static str;
+}
 
+impl Stage<Context> for Leaf {
     fn step(
         &mut self,
         context: &mut Context,
@@ -52,7 +54,7 @@ impl Stage<Context> for Leaf {
     }
 }
 
-fn ready_chain() -> Then<Then<Leaf, Leaf, &'static str>, Leaf, &'static str> {
+fn ready_chain() -> Then<Then<Leaf, Leaf>, Leaf> {
     Leaf::new("A", Ok("a"))
         .then(Leaf::new("B", Ok("b")))
         .then(Leaf::new("C", Ok("terminal")))
@@ -218,11 +220,13 @@ async fn adverse_errors_preserve_backend_stage_and_exhausted_variants() {
 #[derive(Default)]
 struct TwoStep(bool);
 
-impl Stage<Context> for TwoStep {
+impl StagePorts for TwoStep {
     type Input = ();
     type Output = &'static str;
     type Error = &'static str;
+}
 
+impl Stage<Context> for TwoStep {
     fn step(
         &mut self,
         _: &mut Context,

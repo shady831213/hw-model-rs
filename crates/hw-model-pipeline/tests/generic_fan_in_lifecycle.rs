@@ -1,5 +1,7 @@
 //! Retained owned values and child failures during gathering.
-use hw_model_pipeline::{BranchError, FanIn, FanPlan, FanPolicy, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{
+    BranchError, FanIn, FanPlan, FanPolicy, RunError, Stage, StagePorts, StepOutcome,
+};
 #[derive(Default)]
 struct Context {
     consumed: Vec<u8>,
@@ -13,10 +15,14 @@ enum SourceState {
     Waiting(Owned),
     Done,
 }
-impl Stage<Context> for Source {
+
+impl StagePorts for Source {
     type Input = ();
     type Output = Owned;
     type Error = u8;
+}
+
+impl Stage<Context> for Source {
     fn step(&mut self, context: &mut Context, input: &mut Option<()>) -> StepOutcome<Owned, u8> {
         if matches!(self.1, SourceState::Done) {
             let Some(()) = input.take() else {
@@ -56,6 +62,7 @@ impl Stage<Context> for Source {
 struct Gather {
     fail: bool,
 }
+
 impl FanPolicy<Owned, String, u8> for Gather {
     fn plan(&mut self, values: &[Option<Owned>], _: &[bool]) -> Result<FanPlan, u8> {
         if values.iter().any(Option::is_none) {
@@ -75,10 +82,13 @@ impl FanPolicy<Owned, String, u8> for Gather {
     }
 }
 struct Sink;
-impl Stage<Context> for Sink {
+impl StagePorts for Sink {
     type Input = String;
     type Output = String;
     type Error = u8;
+}
+
+impl Stage<Context> for Sink {
     fn step(
         &mut self,
         context: &mut Context,

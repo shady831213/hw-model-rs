@@ -1,4 +1,6 @@
-use hw_model_pipeline::{Arbitrate, Arbitration, FanIn, Operation, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{
+    Arbitrate, Arbitration, FanIn, Operation, RunError, Stage, StagePorts, StepOutcome,
+};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -16,10 +18,14 @@ struct Context {
     writes: usize,
     reset: bool,
 }
-impl Stage<Context> for Source {
+
+impl StagePorts for Source {
     type Input = Value;
     type Output = Value;
     type Error = ();
+}
+
+impl Stage<Context> for Source {
     fn step(&mut self, _: &mut Context, state: &mut Option<Self::Input>) -> StepOutcome<Value, ()> {
         state.take().map_or(StepOutcome::InProgress, |value| {
             StepOutcome::Complete(Ok(value))
@@ -33,10 +39,13 @@ impl Arbitration<Value, ()> for Select {
     }
 }
 struct Receipt;
-impl Stage<Context> for Receipt {
+impl StagePorts for Receipt {
     type Input = Value;
     type Output = Value;
     type Error = ();
+}
+
+impl Stage<Context> for Receipt {
     fn step(
         &mut self,
         context: &mut Context,

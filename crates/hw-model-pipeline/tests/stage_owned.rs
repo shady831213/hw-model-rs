@@ -1,5 +1,5 @@
 //! Stage-owned input acceptance and cooperative completion boundaries.
-use hw_model_pipeline::{Dispatch, FanOut, Route, Stage, StepOutcome, Then};
+use hw_model_pipeline::{Dispatch, FanOut, Route, Stage, StagePorts, StepOutcome, Then};
 
 #[derive(Default)]
 struct Hold(Option<String>);
@@ -10,11 +10,13 @@ struct Effects {
     reset: bool,
 }
 
-impl Stage<Effects> for Hold {
+impl StagePorts for Hold {
     type Input = String;
     type Output = String;
     type Error = ();
+}
 
+impl Stage<Effects> for Hold {
     fn step(
         &mut self,
         effects: &mut Effects,
@@ -129,11 +131,13 @@ fn fan_keeps_new_offer_while_source_and_destination_are_active() {
 }
 
 struct Optional;
-impl Stage<usize> for Optional {
+impl StagePorts for Optional {
     type Input = Option<String>;
     type Output = Option<String>;
     type Error = ();
+}
 
+impl Stage<usize> for Optional {
     fn step(
         &mut self,
         effects: &mut usize,
@@ -177,11 +181,13 @@ struct Ownership {
 
 #[derive(Default)]
 struct Resident(bool);
-impl Stage<Ownership> for Resident {
+impl StagePorts for Resident {
     type Input = ();
     type Output = ();
     type Error = ();
+}
 
+impl Stage<Ownership> for Resident {
     fn step(&mut self, context: &mut Ownership, input: &mut Option<()>) -> StepOutcome<(), ()> {
         if self.0 {
             self.0 = false;

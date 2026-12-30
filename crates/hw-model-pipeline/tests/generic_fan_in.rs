@@ -1,12 +1,15 @@
 //! Value reduction and complete-plan validation.
 use hw_model_pipeline::{
-    Arbitrate, Arbitration, BranchError, FanIn, FanPlan, FanPolicy, Stage, StepOutcome,
+    Arbitrate, Arbitration, BranchError, FanIn, FanPlan, FanPolicy, Stage, StagePorts, StepOutcome,
 };
 struct Number(u8);
-impl Stage<Vec<u8>> for Number {
+impl StagePorts for Number {
     type Input = ();
     type Output = u8;
     type Error = &'static str;
+}
+
+impl Stage<Vec<u8>> for Number {
     fn step(
         &mut self,
         context: &mut Vec<u8>,
@@ -20,10 +23,13 @@ impl Stage<Vec<u8>> for Number {
     }
 }
 struct Text;
-impl Stage<Vec<u8>> for Text {
+impl StagePorts for Text {
     type Input = String;
     type Output = String;
     type Error = &'static str;
+}
+
+impl Stage<Vec<u8>> for Text {
     fn step(
         &mut self,
         context: &mut Vec<u8>,
@@ -59,7 +65,8 @@ impl FanPolicy<u8, String, &'static str> for Sum {
 #[test]
 fn completed_values_are_planned_before_any_output_effect() {
     // Given: a policy joins completed values in a custom order.
-    let mut hardware = FanIn::new(vec![Number(3), Number(8)], Sum(vec![1, 0]), Text);
+    let mut hardware: FanIn<Number, Sum, Text> =
+        FanIn::new(vec![Number(3), Number(8)], Sum(vec![1, 0]), Text);
     let mut state = hw_model_pipeline::Operation::new(vec![(); 2]);
     let mut context = Vec::new();
     // When: input collection and planning run in separate steps.
@@ -110,10 +117,13 @@ impl Arbitration<u8, &'static str> for First {
     }
 }
 struct Echo;
-impl Stage<Vec<u8>> for Echo {
+impl StagePorts for Echo {
     type Input = u8;
     type Output = u8;
     type Error = &'static str;
+}
+
+impl Stage<Vec<u8>> for Echo {
     fn step(
         &mut self,
         _: &mut Vec<u8>,

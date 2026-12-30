@@ -3,7 +3,8 @@
 use std::{cell::Cell, num::NonZeroUsize, num::TryFromIntError, rc::Rc};
 
 use hw_model_pipeline::{
-    ImmediateExecutor, Operation, PipelineExt, RunError, Stage, StepExecutor, StepOutcome,
+    ImmediateExecutor, Operation, PipelineExt, RunError, Stage, StagePorts, StepExecutor,
+    StepOutcome,
 };
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -62,11 +63,13 @@ impl Leaf {
     }
 }
 
-impl Stage<Context> for Leaf {
+impl StagePorts for Leaf {
     type Input = Value;
     type Error = Fault;
     type Output = Value;
+}
 
+impl Stage<Context> for Leaf {
     fn step(
         &mut self,
         context: &mut Context,

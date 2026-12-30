@@ -1,4 +1,4 @@
-use hw_model_pipeline::{Route, RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{Route, RunError, Stage, StagePorts, StepOutcome, StepResult};
 #[derive(Default)]
 pub(super) struct Context {
     pub deliveries: Vec<(usize, String)>,
@@ -6,6 +6,7 @@ pub(super) struct Context {
     pub source_calls: usize,
     pub released: bool,
 }
+
 #[derive(Debug)]
 pub(super) struct Request {
     pub target: usize,
@@ -18,10 +19,13 @@ pub(super) fn request(target: usize) -> Request {
     }
 }
 pub(super) struct Source;
-impl Stage<Context> for Source {
+impl StagePorts for Source {
     type Input = Request;
     type Output = Request;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Source {
     fn step(
         &mut self,
         context: &mut Context,
@@ -46,6 +50,7 @@ pub(super) struct Destination {
     pub behavior: Behavior,
     pub pending: (Option<Request>, bool),
 }
+
 impl Destination {
     pub(super) const fn new(id: usize) -> Self {
         Self {
@@ -55,10 +60,14 @@ impl Destination {
         }
     }
 }
-impl Stage<Context> for Destination {
+
+impl StagePorts for Destination {
     type Input = Request;
     type Output = ();
     type Error = &'static str;
+}
+
+impl Stage<Context> for Destination {
     fn step(
         &mut self,
         context: &mut Context,
@@ -102,6 +111,7 @@ pub(super) enum Routing {
     Accept,
     Reject,
 }
+
 impl Route<Request, &'static str> for Routing {
     fn target(&mut self, input: &Request) -> Result<usize, &'static str> {
         match self {

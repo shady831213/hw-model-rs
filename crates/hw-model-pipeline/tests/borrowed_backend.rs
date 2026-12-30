@@ -7,7 +7,7 @@ use std::{
 };
 
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncInteractionBackend, Operation, Stage, StepOutcome, StepResult,
+    AsyncExecutor, AsyncInteractionBackend, Operation, Stage, StagePorts, StepOutcome, StepResult,
 };
 
 struct Backend(Mutex<u32>);
@@ -37,11 +37,13 @@ impl AsyncInteractionBackend<u32> for Backend {
 
 struct IncrementWhenReady;
 
-impl Stage<u32> for IncrementWhenReady {
+impl StagePorts for IncrementWhenReady {
     type Input = ();
     type Output = u32;
     type Error = Infallible;
+}
 
+impl Stage<u32> for IncrementWhenReady {
     fn step(
         &mut self,
         value: &mut u32,

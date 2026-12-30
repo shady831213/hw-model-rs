@@ -1,8 +1,23 @@
-use crate::{MapError, Stage, StepOutcome};
+use crate::{MapError, Stage, StagePorts, StepOutcome};
 
 /// Connect two stages using the same edge buffer as [`Then::new`].
-/// Unlike [`PipelineExt::then`], this can defer choosing a context until use.
-pub const fn then<A, B, V>(upstream: A, downstream: B) -> Then<A, B, V> {
+/// The context can be chosen at use. Incompatible ports fail at assembly.
+///
+/// ```compile_fail,E0271
+/// use hw_model_pipeline::{StagePorts, then};
+/// fn invalid<A, B>(a: A, b: B)
+/// where
+///     A: StagePorts<Output = u8, Error = ()>,
+///     B: StagePorts<Input = u16, Error = ()>,
+/// {
+///     let _ = then(a, b);
+/// }
+/// ```
+pub const fn then<A, B>(upstream: A, downstream: B) -> Then<A, B>
+where
+    A: StagePorts,
+    B: StagePorts<Input = A::Output, Error = A::Error>,
+{
     Then::new(upstream, downstream)
 }
 
@@ -12,23 +27,23 @@ pub const fn then<A, B, V>(upstream: A, downstream: B) -> Then<A, B, V> {
 /// external signals such as readiness and reset.
 ///
 /// ```compile_fail,E0616
-/// use hw_model_pipeline::Then;
-/// fn upstream<A, B, V>(pipeline: &mut Then<A, B, V>) -> &mut A {
+/// use hw_model_pipeline::{Then, StagePorts};
+/// fn upstream<A: StagePorts, B>(pipeline: &mut Then<A, B>) -> &mut A {
 ///     &mut pipeline.upstream
 /// }
 /// ```
 ///
 /// ```compile_fail,E0616
-/// use hw_model_pipeline::Then;
-/// fn downstream<A, B, V>(pipeline: &mut Then<A, B, V>) -> &mut B {
+/// use hw_model_pipeline::{Then, StagePorts};
+/// fn downstream<A: StagePorts, B>(pipeline: &mut Then<A, B>) -> &mut B {
 ///     &mut pipeline.downstream
 /// }
 /// ```
 #[derive(Debug)]
-pub struct Then<A, B, V> {
+pub struct Then<A: StagePorts, B> {
     upstream: A,
     downstream: B,
-    edge: Option<V>,
+    edge: Option<A::Output>,
     phase: Phase,
 }
 
@@ -39,7 +54,21 @@ enum Phase {
     Downstream,
 }
 
-impl<A, B, V> Then<A, B, V> {
+impl<A, B> StagePorts for Then<A, B>
+where
+    A: StagePorts,
+    B: StagePorts<Input = A::Output, Error = A::Error>,
+{
+    type Input = A::Input;
+    type Output = B::Output;
+    type Error = A::Error;
+}
+
+impl<A, B> Then<A, B>
+where
+    A: StagePorts,
+    B: StagePorts<Input = A::Output, Error = A::Error>,
+{
     /// Connects reusable hardware without starting work.
     pub const fn new(upstream: A, downstream: B) -> Self {
         Self {
@@ -51,15 +80,11 @@ impl<A, B, V> Then<A, B, V> {
     }
 }
 
-impl<C, A, B, V> Stage<C> for Then<A, B, V>
+impl<C, A, B> Stage<C> for Then<A, B>
 where
-    A: Stage<C, Output = V>,
-    B: Stage<C, Input = V, Error = A::Error>,
+    A: Stage<C>,
+    B: Stage<C, Input = A::Output, Error = A::Error>,
 {
-    type Input = A::Input;
-    type Output = B::Output;
-    type Error = A::Error;
-
     fn step(
         &mut self,
         context: &mut C,
@@ -99,11 +124,11 @@ where
 }
 
 /// Static composition for reusable stages.
-pub trait PipelineExt<C>: Stage<C> + Sized {
+pub trait PipelineExt: StagePorts + Sized {
     /// Connects a downstream stage with matching value and error types.
-    fn then<B>(self, downstream: B) -> Then<Self, B, Self::Output>
+    fn then<B>(self, downstream: B) -> Then<Self, B>
     where
-        B: Stage<C, Input = Self::Output, Error = Self::Error>,
+        B: StagePorts<Input = Self::Output, Error = Self::Error>,
     {
         Then::new(self, downstream)
     }
@@ -116,4 +141,5 @@ pub trait PipelineExt<C>: Stage<C> + Sized {
         MapError::new(self, map)
     }
 }
-impl<C, S: Stage<C>> PipelineExt<C> for S {}
+
+impl<S: StagePorts> PipelineExt for S {}

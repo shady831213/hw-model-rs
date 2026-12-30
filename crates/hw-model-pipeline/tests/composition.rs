@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StepOutcome, Then};
+use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StagePorts, StepOutcome, Then};
 
 #[derive(Debug, PartialEq, Eq)]
 struct OwnedInput(String, Rc<Cell<usize>>);
@@ -21,11 +21,13 @@ struct Upstream {
     calls: Rc<Cell<usize>>,
 }
 
-impl Stage<Context> for Upstream {
+impl StagePorts for Upstream {
     type Input = Result<OwnedInput, OwnedError>;
     type Error = OwnedError;
     type Output = OwnedInput;
+}
 
+impl Stage<Context> for Upstream {
     fn step(
         &mut self,
         _: &mut Context,
@@ -50,11 +52,13 @@ struct DownstreamState {
     input: OwnedInput,
 }
 
-impl Stage<Context> for Downstream {
+impl StagePorts for Downstream {
     type Input = OwnedInput;
     type Error = OwnedError;
     type Output = OwnedOutput;
+}
 
+impl Stage<Context> for Downstream {
     fn step(
         &mut self,
         _: &mut Context,
@@ -96,7 +100,7 @@ fn downstream_pending_starts_once_without_replaying_upstream() {
     let upstream = Upstream {
         calls: Rc::clone(&upstream_calls),
     };
-    let mut pipeline: Then<Upstream, Downstream, OwnedInput> = upstream.then(Downstream {
+    let mut pipeline: Then<Upstream, Downstream> = upstream.then(Downstream {
         calls: Rc::clone(&downstream_calls),
         pending: None,
     });

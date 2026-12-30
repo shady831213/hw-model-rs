@@ -1,3 +1,4 @@
+use crate::StagePorts;
 mod error;
 mod fan;
 mod fan_in;
@@ -13,11 +14,16 @@ pub use then::{PipelineExt, Then, then};
 
 /// Connect input and output stages with a [`FanPolicy`]. Both iterators
 /// are collected once at construction, in port order.
-pub fn fan<S, P, T, I, V, J, O, E>(
+pub fn fan<S, P, T>(
     inputs: impl IntoIterator<Item = S>,
     policy: P,
     outputs: impl IntoIterator<Item = T>,
-) -> Fan<S, P, T, I, V, J, O, E> {
+) -> Fan<S, P, T>
+where
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     Fan::new(
         inputs.into_iter().collect(),
         policy,
@@ -27,19 +33,32 @@ pub fn fan<S, P, T, I, V, J, O, E>(
 
 /// Connect several sources to one stage using [`arbitrate()`],
 /// [`arbitrate_snapshots`] or a custom [`FanPolicy`].
-pub fn fan_in<S, P, T, I, V, J, O, E>(
-    inputs: impl IntoIterator<Item = S>,
-    policy: P,
-    output: T,
-) -> FanIn<S, P, T, I, V, J, O, E> {
+///
+/// ```compile_fail,E0277
+/// use hw_model_pipeline::{StagePorts, fan_in};
+/// fn invalid<S: StagePorts>(a: S, b: S) {
+///     let _ = fan_in([a], (), b);
+/// }
+/// ```
+pub fn fan_in<S, P, T>(inputs: impl IntoIterator<Item = S>, policy: P, output: T) -> FanIn<S, P, T>
+where
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     FanIn::new(inputs.into_iter().collect(), policy, output)
 }
 
 /// Connect one source to several stages using [`dispatch()`] or a custom [`FanPolicy`].
-pub fn fan_out<S, P, T, I, V, J, O, E>(
+pub fn fan_out<S, P, T>(
     input: S,
     policy: P,
     outputs: impl IntoIterator<Item = T>,
-) -> FanOut<S, P, T, I, V, J, O, E> {
+) -> FanOut<S, P, T>
+where
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     FanOut::new(input, policy, outputs.into_iter().collect())
 }

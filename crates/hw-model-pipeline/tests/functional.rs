@@ -1,6 +1,6 @@
 //! Native composition with borrowed closures and named stages.
 use hw_model_pipeline::{
-    BranchError, Device, MapError, Operation, PipelineExt, Stage,
+    BranchError, Device, MapError, Operation, PipelineExt, Stage, StagePorts,
     StepOutcome::{self, Complete, InProgress},
     Then, arbitrate, arbitrate_snapshots, device, dispatch, fan, fan_in, fan_out, map_error,
     stage_fn, then,
@@ -63,10 +63,13 @@ fn every_tick_can_borrow_a_different_context() {
 }
 
 struct Pass;
-impl<C> Stage<C> for Pass {
+impl StagePorts for Pass {
     type Input = u8;
     type Output = u8;
     type Error = u8;
+}
+
+impl<C> Stage<C> for Pass {
     fn step(&mut self, _: &mut C, input: &mut Option<u8>) -> StepOutcome<u8, u8> {
         input.take().map_or(InProgress, |v| Complete(Ok(v)))
     }
@@ -74,7 +77,7 @@ impl<C> Stage<C> for Pass {
 
 #[test]
 fn free_functions_defer_context_selection_and_keep_the_original_edge() {
-    let mut link: Then<Pass, Pass, u8> = then(Pass, Pass);
+    let mut link: Then<Pass, Pass> = then(Pass, Pass);
     let mut input = Some(9);
     assert_eq!(link.step(&mut (), &mut input), InProgress);
     assert_eq!(input, None);
@@ -214,4 +217,36 @@ fn a_blocked_destination_receives_the_original_value_once() {
     );
     assert_delivery(graph, 7, Ok(vec![(0, 7)]));
     assert_eq!((plans, visits), (1, 2));
+}
+
+#[test]
+fn assemble_before_choosing_a_context() {
+    let mut path = Pass.then(Pass);
+    for v in [7, 9] {
+        let mut input = Some(v);
+        assert_eq!(path.step(&mut (), &mut input), InProgress);
+        assert_eq!(path.step(&mut (), &mut input), Complete(Ok(v)));
+    }
+    let mut input = Some(3);
+    assert_eq!(path.step(&mut 88u16, &mut input), InProgress);
+    assert_eq!(path.step(&mut 88u16, &mut input), Complete(Ok(3)));
+}
+
+#[test]
+fn stage_fn_checks_the_signature_and_keeps_each_view_short() {
+    struct View<'a>(&'a mut u8);
+    fn fill() -> impl for<'a> Stage<View<'a>, Input = u8, Output = u8, Error = ()> {
+        stage_fn(|v: &mut View<'_>, input: &mut Option<u8>| {
+            let Some(x) = input.take() else {
+                return InProgress;
+            };
+            *v.0 = x;
+            Complete(Ok(x))
+        })
+    }
+    let mut path = fill().then(fill());
+    let (mut left, mut right) = (0, 1);
+    assert_eq!(path.step(&mut View(&mut left), &mut Some(5)), InProgress);
+    assert_eq!(path.step(&mut View(&mut right), &mut None), Complete(Ok(5)));
+    assert_eq!((left, right), (5, 5));
 }

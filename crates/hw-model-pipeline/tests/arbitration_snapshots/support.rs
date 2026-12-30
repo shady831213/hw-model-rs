@@ -1,4 +1,6 @@
-use hw_model_pipeline::{Arbitrate, Arbitration, BranchError, FanIn, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{
+    Arbitrate, Arbitration, BranchError, FanIn, RunError, Stage, StagePorts, StepOutcome,
+};
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Debug)]
@@ -7,23 +9,29 @@ pub(super) struct Sample {
     eligible: bool,
     drops: Rc<Cell<usize>>,
 }
+
 impl Drop for Sample {
     fn drop(&mut self) {
         self.drops.set(self.drops.get() + 1);
     }
 }
+
 #[derive(Default)]
 pub(super) struct Context {
     pub(super) ready: Vec<bool>,
     pub(super) release: bool,
     pub(super) effects: Vec<usize>,
 }
+
 #[derive(Default)]
 pub(super) struct Source(Option<(Sample, bool)>);
-impl Stage<Context> for Source {
+impl StagePorts for Source {
     type Input = (Sample, bool);
     type Output = Sample;
     type Error = ();
+}
+
+impl Stage<Context> for Source {
     fn step(
         &mut self,
         context: &mut Context,
@@ -53,10 +61,13 @@ impl Arbitration<Sample, ()> for Select {
     }
 }
 pub(super) struct Output;
-impl Stage<Context> for Output {
+impl StagePorts for Output {
     type Input = Sample;
     type Output = Sample;
     type Error = ();
+}
+
+impl Stage<Context> for Output {
     fn step(
         &mut self,
         context: &mut Context,
@@ -69,8 +80,7 @@ impl Stage<Context> for Output {
         StepOutcome::Complete(Ok(sample))
     }
 }
-pub(super) type Hardware =
-    FanIn<Source, Arbitrate<Select>, Output, (Sample, bool), Sample, Sample, Sample, ()>;
+pub(super) type Hardware = FanIn<Source, Arbitrate<Select>, Output>;
 pub(super) type RoundResult = Result<Vec<(usize, Sample)>, BranchError<()>>;
 pub(super) fn inputs(drops: &Rc<Cell<usize>>, count: usize) -> Vec<(Sample, bool)> {
     (0..count)

@@ -8,7 +8,8 @@ notes before upgrading.
 value flow. It has no normal dependency on a device model, storage backend, locks,
 or async runtime.
 
-`Stage<C>` maps an owned `Input` to an owned `Output`. Its transient processing
+`StagePorts` defines the input, output and error types. `Stage<C>` implements
+the step for a particular context. Its transient processing
 state lives inside the stage instance; there is no public State type or start method.
 A bounded `step(context, &mut input_slot)` returns `StepOutcome<O, E>`.
 `InProgress` covers both active processing and backpressure. It lets the other
@@ -38,12 +39,12 @@ If the backend fails after running the interaction, resume with that same pair.
 A committed result is delivered once without another hardware interaction. Dropping a driving future is
 not a domain reset or a permission to reuse resources held by unfinished work.
 
-`Then<A,B,V>` buffers the upstream result V for downstream and returns `InProgress`;
-downstream runs on a later step. While downstream is active, the upstream input
+`Then<A,B>` buffers the upstream result `A::Output` for downstream and returns `InProgress`.
+Downstream runs on a later step. While downstream is active, the upstream input
 slot is backpressured. A child returning `InProgress` retains its own state.
 After composition, drive the pipeline as a unit. Supply changing readiness or
-reset through the step context. The edge type V is inferred by construction
-and checked against both ports.
+reset through the step context. Construction checks that `A::Output` matches `B::Input` and
+that both stages use the same error type.
 `MapError` converts the terminal error of its child.
 Independent hardware units belong in the application's top-level assembly and
 advance from the external tick. Their progress must not depend on how many
@@ -58,7 +59,7 @@ No separate producer trait or command-lifetime streaming combinator is required.
 
 ## Composing stages with functions
 
-Use a named `impl Stage<C>` for a reusable component. For a local step,
+Use `impl StagePorts` and `impl Stage<C>` for a reusable component. For a local step,
 `stage_fn` forwards the context and the original input slot to an `FnMut`.
 The closure chooses when to take the input. It may borrow local state or
 retain an accepted value until a later step. Keep the same stage while it
@@ -85,10 +86,10 @@ assert_eq!(op.step(&mut path, &mut ready), Ok(InProgress));
 assert_eq!(op.step(&mut path, &mut ready), Ok(Complete(Ok([42, 0]))));
 ```
 
-`then(a, b)` and `map_error(stage, f)` construct the same concrete types as
-`Then::new` and `MapError::new`. They defer context selection until use.
-This helps when both stages accept any context and the compiler cannot
-infer the context for a method call. Error mapping runs once on a terminal
+Use `a.then(b)` and `stage.map_err(f)` for chains. The functions
+`then(a,b)`, `map_error(stage, f)` and their `::new` equivalents check
+the same port signatures. The step or driver requires all stages in the
+path to support the chosen context. Error mapping runs once on a terminal
 stage failure. Driver and backend errors stay with their respective drivers.
 
 `fan`, `fan_in` and `fan_out` collect their ports from arrays, vectors or
@@ -129,13 +130,15 @@ the stage or borrows it for the lifetime of the binding. Keep the same
 binding across ticks, suspensions and experiments. The context stays external.
 
 ```rust
-use hw_model_pipeline::{Device, Stage, StepOutcome, device};
+use hw_model_pipeline::{Device, Stage, StagePorts, StepOutcome, device};
 
 struct Count;
-impl Stage<u32> for Count {
+impl StagePorts for Count {
     type Input = ();
     type Output = ();
     type Error = ();
+}
+impl Stage<u32> for Count {
     fn step(&mut self, value: &mut u32, input: &mut Option<()>) -> StepOutcome<(), ()> {
         let Some(()) = input.take() else { return StepOutcome::InProgress };
         *value += 1;
@@ -160,6 +163,26 @@ context fields with `on` and keep side effects out of the selector.
 tick. Resume with the same device after cancellation or backend failure.
 A saved fault can be collected with `take_failure()` without another tick.
 
+### Upgrading from 0.4
+
+A stage type has one set of ports. It can implement `Stage<C>` for multiple
+contexts. This lets you build a graph before choosing the context that drives it.
+
+- Move `Input`, `Output` and `Error` to one `impl StagePorts` per stage type.
+  Keep `step` in `impl Stage<C>`. See `Count` above. Write `S::Input` or
+  `<S as StagePorts>::Input` for a fully qualified projection.
+- If a port used to depend on `C`, put that parameter on the stage, for example
+  `Forward<T>`. To share state between different typed adapters, borrow the
+  state from a common owner. Finish accepted work before switching adapters.
+- Replace `Then<A,B,V>` with `Then<A,B>` and keep only the first three
+  parameters of `Fan`, `FanIn` and `FanOut`. Use `PipelineExt` without `C`.
+  Constructors now check port compatibility, policy and error conversions.
+  Driving a graph still requires a common `Stage<C>` implementation.
+- Let `stage_fn` infer its parameters. Explicit adapter types now use
+  `StageFn<F,I,O,E>`. The closure may borrow a fresh view on each step.
+- Keep `Operation<S,C>` and `Resident<S,C>` bound to the same hardware and
+  resources across calls. Their type parameters and driving semantics are unchanged.
+
 ### Upgrading from 0.3
 
 - Replace the separate `HardwareDriver` and stage with one persistent
@@ -176,7 +199,7 @@ A saved fault can be collected with `take_failure()` without another tick.
 
 ```toml
 [dependencies]
-hw-model-pipeline = "=0.4.1"
+hw-model-pipeline = "=0.5.0"
 ```
 
 Requires Rust 1.96 or later. The library uses `std` without third-party normal dependencies.
@@ -254,12 +277,10 @@ their effects. A blocked child can delay error delivery until it completes.
 that same mechanism. Fan-in accepts a vector of source inputs; fan-out accepts
 its single source input directly. Both return indexed receipt vectors.
 
-Named fan types include their stored port value types:
-`Fan<S,P,T,I,V,J,O,E>` (and the same parameters for FanIn/FanOut). I/V describe the
-source input/output, J/O the destination input/output, and E the retained child
-error while accepted peers finish. Constructor calls infer
-them. Keeping only owned values in this storage preserves generic contexts and
-freshly borrowed contexts without storing context lifetimes in the hardware.
+Use `Fan<S,P,T>`, `FanIn<S,P,T>` and `FanOut<S,P,T>` to store a graph.
+The source and target port types determine the buffers. The policy may
+convert `S::Output` to a different `T::Input`. No context lifetime enters
+the stored graph through the combinator.
 
 `Arbitrate<A>` adapts `Arbitration<Value,Error>::select` into a singleton-output
 value-selection policy. `Arbitrate::new` retains unselected owned values until

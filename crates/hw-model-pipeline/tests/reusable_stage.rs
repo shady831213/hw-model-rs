@@ -1,17 +1,19 @@
 //! Reusable hardware and separately retained request lifecycle checks.
 
-use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{Operation, PipelineExt, RunError, Stage, StagePorts, StepOutcome};
 
 #[derive(Default)]
 struct Accumulator {
     calls: usize,
 }
 
-impl Stage<Context> for Accumulator {
+impl StagePorts for Accumulator {
     type Input = String;
     type Output = String;
     type Error = String;
+}
 
+impl Stage<Context> for Accumulator {
     fn step(
         &mut self,
         _: &mut Context,
@@ -67,11 +69,13 @@ struct Context {
 
 struct Publication;
 
-impl Stage<Context> for Publication {
+impl StagePorts for Publication {
     type Input = String;
     type Output = ();
     type Error = String;
+}
 
+impl Stage<Context> for Publication {
     fn step(
         &mut self,
         context: &mut Context,

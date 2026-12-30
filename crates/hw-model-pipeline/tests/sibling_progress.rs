@@ -1,6 +1,6 @@
 //! A stalled port must let peers that unblock it take their turn.
 use hw_model_pipeline::{
-    Arbitrate, Arbitration, FanIn, ImmediateExecutor, Operation, Stage, StepOutcome,
+    Arbitrate, Arbitration, FanIn, ImmediateExecutor, Operation, Stage, StagePorts, StepOutcome,
 };
 use std::{convert::Infallible, num::NonZeroUsize};
 
@@ -13,11 +13,13 @@ struct Context {
 #[derive(Default)]
 struct Port(Option<char>);
 
-impl Stage<Context> for Port {
+impl StagePorts for Port {
     type Input = char;
     type Output = char;
     type Error = Infallible;
+}
 
+impl Stage<Context> for Port {
     fn step(
         &mut self,
         ctx: &mut Context,
@@ -49,10 +51,13 @@ impl Arbitration<char, Infallible> for First {
 }
 
 struct Sink;
-impl Stage<Context> for Sink {
+impl StagePorts for Sink {
     type Input = char;
     type Output = char;
     type Error = Infallible;
+}
+
+impl Stage<Context> for Sink {
     fn step(&mut self, _: &mut Context, input: &mut Option<char>) -> StepOutcome<char, Infallible> {
         input.take().map_or(StepOutcome::InProgress, |job| {
             StepOutcome::Complete(Ok(job))

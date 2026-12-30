@@ -1,14 +1,17 @@
 use super::{BackendFault, Context, ScriptedBackend, lock, poll_once};
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncRunError, Device, RunError, Stage, StepOutcome, device,
+    AsyncExecutor, AsyncRunError, Device, RunError, Stage, StagePorts, StepOutcome, device,
 };
 use std::sync::atomic::Ordering;
 
 struct Record(&'static str, bool);
-impl Stage<Context> for Record {
+impl StagePorts for Record {
     type Input = ();
     type Output = ();
     type Error = &'static str;
+}
+
+impl Stage<Context> for Record {
     fn step(&mut self, log: &mut Context, input: &mut Option<()>) -> StepOutcome<(), Self::Error> {
         assert_eq!(input.take(), Some(()));
         log.push(self.0);
@@ -60,10 +63,13 @@ async fn after_lost_ack_regrouping_retains_the_fault_and_never_restarts_a_siblin
 }
 
 struct TwoSteps(bool);
-impl Stage<Context> for TwoSteps {
+impl StagePorts for TwoSteps {
     type Input = ();
     type Output = ();
     type Error = &'static str;
+}
+
+impl Stage<Context> for TwoSteps {
     fn step(&mut self, log: &mut Context, input: &mut Option<()>) -> StepOutcome<(), Self::Error> {
         if self.0 {
             assert!(
@@ -119,10 +125,12 @@ fn static_assembly_accepts_borrowed_non_send_stages_and_selectors() {
     use std::rc::Rc;
 
     struct Local<'a>(&'a Rc<()>);
-    impl Stage<Context> for Local<'_> {
+    impl StagePorts for Local<'_> {
         type Input = ();
         type Output = ();
         type Error = &'static str;
+    }
+    impl Stage<Context> for Local<'_> {
         fn step(
             &mut self,
             log: &mut Context,

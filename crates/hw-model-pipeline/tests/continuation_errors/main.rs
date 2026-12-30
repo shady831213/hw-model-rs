@@ -1,6 +1,6 @@
 //! Accepted child continuations survive graph failures and budget exhaustion.
 use hw_model_pipeline::{
-    BranchError, Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StepOutcome, Then,
+    BranchError, Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StagePorts, StepOutcome, Then,
 };
 mod settling;
 
@@ -11,10 +11,14 @@ struct Child {
     stall_once: bool,
     finish_error: Option<u8>,
 }
-impl Stage<Vec<u8>> for Child {
+
+impl StagePorts for Child {
     type Input = u8;
     type Output = u8;
     type Error = u8;
+}
+
+impl Stage<Vec<u8>> for Child {
     fn step(&mut self, effects: &mut Vec<u8>, input: &mut Option<u8>) -> StepOutcome<u8, u8> {
         if self.pending.is_some() && std::mem::take(&mut self.stall_once) {
             return StepOutcome::InProgress;

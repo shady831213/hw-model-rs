@@ -5,16 +5,18 @@
 //! the external caller supplies ticks rather than one stage driving another.
 use std::convert::Infallible;
 
-use hw_model_pipeline::{Stage, StepOutcome, Then};
+use hw_model_pipeline::{Stage, StagePorts, StepOutcome, Then};
 
 #[derive(Debug)]
 struct Widen;
 
-impl Stage<()> for Widen {
+impl StagePorts for Widen {
     type Input = u8;
     type Output = u16;
     type Error = Infallible;
+}
 
+impl Stage<()> for Widen {
     fn step(&mut self, (): &mut (), input: &mut Option<u8>) -> StepOutcome<u16, Infallible> {
         // Taking the offered value accepts it. An empty slot means no new work.
         input.take().map_or(StepOutcome::InProgress, |value| {
@@ -26,11 +28,13 @@ impl Stage<()> for Widen {
 #[derive(Debug)]
 struct Encode;
 
-impl Stage<()> for Encode {
+impl StagePorts for Encode {
     type Input = u16;
     type Output = [u8; 2];
     type Error = Infallible;
+}
 
+impl Stage<()> for Encode {
     fn step(&mut self, (): &mut (), input: &mut Option<u16>) -> StepOutcome<[u8; 2], Infallible> {
         input.take().map_or(StepOutcome::InProgress, |value| {
             StepOutcome::Complete(Ok(value.to_le_bytes()))

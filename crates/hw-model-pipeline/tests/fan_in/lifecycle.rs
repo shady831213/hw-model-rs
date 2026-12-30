@@ -117,7 +117,7 @@ fn terminal_outcomes_are_forwarded_and_direct_state_is_inert() {
 #[test]
 fn empty_fan_completes_without_interaction() {
     // Given: a finite batch with no input stages.
-    let mut hardware = FanIn::<Candidate, _, _, _, _, _, _, _>::new(
+    let mut hardware = FanIn::<Candidate, _, _>::new(
         vec![],
         Policy::Fixed,
         Accept::new(super::sources::Behavior::Normal),

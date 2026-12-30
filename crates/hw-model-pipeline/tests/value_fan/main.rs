@@ -1,5 +1,7 @@
 //! Independent input progress and retained values in a full fan.
-use hw_model_pipeline::{Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{
+    Fan, FanPlan, FanPolicy, Operation, RunError, Stage, StagePorts, StepOutcome,
+};
 
 mod disposal;
 mod plans;
@@ -12,10 +14,13 @@ struct Context {
     writes: Vec<String>,
 }
 struct Source(usize);
-impl Stage<Context> for Source {
+impl StagePorts for Source {
     type Input = String;
     type Output = String;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Source {
     fn step(
         &mut self,
         context: &mut Context,
@@ -30,12 +35,16 @@ impl Stage<Context> for Source {
         })
     }
 }
+
 #[derive(Default)]
 struct Sink(Option<String>);
-impl Stage<Context> for Sink {
+impl StagePorts for Sink {
     type Input = String;
     type Output = usize;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Sink {
     fn step(
         &mut self,
         context: &mut Context,

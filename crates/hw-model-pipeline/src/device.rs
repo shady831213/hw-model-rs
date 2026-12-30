@@ -129,6 +129,7 @@ pub const fn device<C, S: Stage<C, Input = (), Output = ()>>(stage: S) -> Reside
     Resident {
         stage,
         state: Invocation::Running(Some(())),
+        context: PhantomData,
     }
 }
 
@@ -137,6 +138,7 @@ pub const fn device<C, S: Stage<C, Input = (), Output = ()>>(stage: S) -> Reside
 pub struct Resident<S: Stage<C, Input = (), Output = ()>, C> {
     stage: S,
     state: Invocation<S::Error>,
+    context: PhantomData<fn(&mut C)>,
 }
 
 impl<S: Stage<C, Input = (), Output = ()>, C> Resident<S, C> {

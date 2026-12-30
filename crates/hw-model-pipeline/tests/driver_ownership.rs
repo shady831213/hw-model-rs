@@ -1,7 +1,7 @@
 //! Input ownership survives cancellation and backpressure.
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, Device, Operation, Stage, StepOutcome,
-    StepResult, device,
+    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, Device, Operation, Stage, StagePorts,
+    StepOutcome, StepResult, device,
 };
 use std::{
     future::{Future, ready},
@@ -37,10 +37,14 @@ struct Recoverable {
     terminal_error: bool,
     reject_offer: bool,
 }
-impl Stage<Vec<&'static str>> for Recoverable {
+
+impl StagePorts for Recoverable {
     type Input = ();
     type Output = ();
     type Error = ();
+}
+
+impl Stage<Vec<&'static str>> for Recoverable {
     fn step(
         &mut self,
         effects: &mut Vec<&'static str>,

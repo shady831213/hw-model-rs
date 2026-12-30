@@ -1,8 +1,8 @@
 //! Cooperative scheduling at the asynchronous driver boundary.
 
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, Operation, RunError, Stage, StepOutcome,
-    StepResult,
+    AsyncExecutor, AsyncInteractionBackend, AsyncRunError, Operation, RunError, Stage, StagePorts,
+    StepOutcome, StepResult,
 };
 use std::{
     future::{Future, ready},
@@ -41,10 +41,13 @@ impl AsyncInteractionBackend<usize> for ReadyBackend {
 #[derive(Default)]
 struct BoundedWork(bool);
 
-impl Stage<usize> for BoundedWork {
+impl StagePorts for BoundedWork {
     type Input = ();
     type Output = ();
     type Error = ();
+}
+
+impl Stage<usize> for BoundedWork {
     fn step(&mut self, count: &mut usize, input: &mut Option<()>) -> StepOutcome<(), ()> {
         if !self.0 {
             let Some(()) = input.take() else {
@@ -142,11 +145,13 @@ struct Terminal;
 
 struct Delayed(bool);
 
-impl Stage<usize> for Delayed {
+impl StagePorts for Delayed {
     type Input = ();
     type Output = ();
     type Error = ();
+}
 
+impl Stage<usize> for Delayed {
     fn step(&mut self, count: &mut usize, input: &mut Option<()>) -> StepOutcome<(), ()> {
         if std::mem::take(&mut self.0) {
             return StepOutcome::Complete(Ok(()));
@@ -179,11 +184,13 @@ async fn cancelling_after_input_acceptance_preserves_the_hardware_continuation()
     assert_eq!(*executor.backend().0.lock().expect("context lock"), 1);
 }
 
-impl Stage<usize> for Terminal {
+impl StagePorts for Terminal {
     type Input = Retained;
     type Output = Receipt;
     type Error = Receipt;
+}
 
+impl Stage<usize> for Terminal {
     fn step(
         &mut self,
         count: &mut usize,

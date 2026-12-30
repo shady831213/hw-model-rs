@@ -1,10 +1,13 @@
 use super::fixtures::{Context, Destination, Routing, Source, finish, request};
-use hw_model_pipeline::{BranchError, Dispatch, FanOut, Stage, StepOutcome, Then};
+use hw_model_pipeline::{BranchError, Dispatch, FanOut, Stage, StagePorts, StepOutcome, Then};
 struct Count;
-impl Stage<Context> for Count {
+impl StagePorts for Count {
     type Input = Vec<(usize, ())>;
     type Output = usize;
     type Error = BranchError<&'static str>;
+}
+
+impl Stage<Context> for Count {
     fn step(
         &mut self,
         _: &mut Context,

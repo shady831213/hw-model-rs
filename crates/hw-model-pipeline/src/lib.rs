@@ -16,4 +16,4 @@ pub use device::{BoxedDevice, Device, Resident, device};
 pub use executor::{AsyncExecutor, AsyncRunError, ImmediateExecutor, RunError, StepExecutor};
 pub use operation::Operation;
 pub use outcome::{StepOutcome, StepResult};
-pub use stage::{Stage, StageFn, stage_fn};
+pub use stage::{Stage, StageFn, StagePorts, stage_fn};

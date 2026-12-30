@@ -1,4 +1,4 @@
-use hw_model_pipeline::{FanPlan, FanPolicy, RunError, Stage, StepOutcome, StepResult};
+use hw_model_pipeline::{FanPlan, FanPolicy, RunError, Stage, StagePorts, StepOutcome, StepResult};
 #[derive(Default)]
 pub(super) struct Context {
     pub sources: usize,
@@ -7,16 +7,20 @@ pub(super) struct Context {
     pub blocked: Vec<usize>,
     pub reset: bool,
 }
+
 #[derive(Debug)]
 pub(super) struct Parcel(pub String);
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Receipt(pub usize);
 pub(super) struct Request(pub Vec<(usize, Parcel)>);
 pub(super) struct Source;
-impl Stage<Context> for Source {
+impl StagePorts for Source {
     type Input = Request;
     type Output = Request;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Source {
     fn step(
         &mut self,
         context: &mut Context,
@@ -40,6 +44,7 @@ pub(super) struct Destination {
     pub behavior: Behavior,
     pub pending: (Option<Parcel>, bool),
 }
+
 impl Destination {
     pub(super) const fn new(id: usize) -> Self {
         Self {
@@ -49,10 +54,14 @@ impl Destination {
         }
     }
 }
-impl Stage<Context> for Destination {
+
+impl StagePorts for Destination {
     type Input = Parcel;
     type Output = Receipt;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Destination {
     fn step(
         &mut self,
         context: &mut Context,

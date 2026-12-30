@@ -2,12 +2,15 @@ use super::{
     policy::Policy,
     sources::{Accept, Candidate, Context, Job, finish},
 };
-use hw_model_pipeline::{BranchError, Device, FanIn, Stage, StepOutcome, Then, device};
+use hw_model_pipeline::{BranchError, Device, FanIn, Stage, StagePorts, StepOutcome, Then, device};
 struct Inputs;
-impl Stage<Context> for Inputs {
+impl StagePorts for Inputs {
     type Input = ();
     type Output = Vec<()>;
     type Error = BranchError<&'static str>;
+}
+
+impl Stage<Context> for Inputs {
     fn step(
         &mut self,
         _: &mut Context,
@@ -20,10 +23,13 @@ impl Stage<Context> for Inputs {
     }
 }
 struct Next;
-impl Stage<Context> for Next {
+impl StagePorts for Next {
     type Input = Vec<(usize, Option<Job>)>;
     type Output = ();
     type Error = BranchError<&'static str>;
+}
+
+impl Stage<Context> for Next {
     fn step(
         &mut self,
         context: &mut Context,
@@ -60,10 +66,13 @@ fn external_driver_preserves_round_robin_across_finite_invocations() {
 }
 
 struct Identity;
-impl Stage<Context> for Identity {
+impl StagePorts for Identity {
     type Input = Option<usize>;
     type Output = Option<usize>;
     type Error = &'static str;
+}
+
+impl Stage<Context> for Identity {
     fn step(
         &mut self,
         _: &mut Context,

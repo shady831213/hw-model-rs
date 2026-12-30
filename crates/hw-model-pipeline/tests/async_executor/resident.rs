@@ -1,7 +1,7 @@
 use std::{future::Future, sync::atomic::Ordering, task::Poll};
 
 use hw_model_pipeline::{
-    AsyncExecutor, AsyncRunError, Device, RunError, Stage, StepOutcome, device,
+    AsyncExecutor, AsyncRunError, Device, RunError, Stage, StagePorts, StepOutcome, device,
 };
 
 use super::{
@@ -27,11 +27,13 @@ struct Service {
     accepted: bool,
 }
 
-impl Stage<Context> for Service {
+impl StagePorts for Service {
     type Input = ();
     type Output = ();
     type Error = &'static str;
+}
 
+impl Stage<Context> for Service {
     fn step(
         &mut self,
         context: &mut Context,

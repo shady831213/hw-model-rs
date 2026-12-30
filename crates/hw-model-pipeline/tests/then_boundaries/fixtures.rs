@@ -1,4 +1,4 @@
-use hw_model_pipeline::{Stage, StepOutcome};
+use hw_model_pipeline::{Stage, StagePorts, StepOutcome};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) enum Reply {
@@ -48,11 +48,13 @@ impl Prepare {
     }
 }
 
-impl Stage<Context> for Prepare {
+impl StagePorts for Prepare {
     type Input = u32;
     type Output = u32;
     type Error = Fault;
+}
 
+impl Stage<Context> for Prepare {
     fn step(&mut self, context: &mut Context, input: &mut Option<u32>) -> StepOutcome<u32, Fault> {
         if self.pending.is_none() {
             self.pending = input.take();
@@ -74,11 +76,13 @@ pub(super) struct Effect {
     pending: Option<u32>,
 }
 
-impl Stage<Context> for Effect {
+impl StagePorts for Effect {
     type Input = u32;
     type Output = u32;
     type Error = Fault;
+}
 
+impl Stage<Context> for Effect {
     fn step(&mut self, context: &mut Context, input: &mut Option<u32>) -> StepOutcome<u32, Fault> {
         if self.pending.is_none() {
             self.pending = input.take();

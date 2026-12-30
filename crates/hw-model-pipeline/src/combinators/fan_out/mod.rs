@@ -1,24 +1,38 @@
-use crate::{Fan, FanPolicy, Stage, StepOutcome};
+use crate::{Fan, FanPolicy, Stage, StagePorts, StepOutcome};
+use std::fmt;
 mod dispatch;
 pub use dispatch::{Dispatch, Route, RouteFn, dispatch};
 /// One-to-M specialization of the shared fan lifecycle.
-#[derive(Debug)]
-pub struct FanOut<S, P, T, I, V, J, O, E>(Fan<S, P, T, I, V, J, O, E>);
-impl<S, P, T, I, V, J, O, E> FanOut<S, P, T, I, V, J, O, E> {
+pub struct FanOut<S: StagePorts, P, T: StagePorts>(Fan<S, P, T>);
+impl<S, P, T> FanOut<S, P, T>
+where
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     /// Connects one input stage to multiple output stages.
     pub fn new(input: S, policy: P, outputs: Vec<T>) -> Self {
         Self(Fan::new(vec![input], policy, outputs))
     }
 }
-impl<C, S, P, T, I, V, J, O, E> Stage<C> for FanOut<S, P, T, I, V, J, O, E>
+
+impl<S, P, T> StagePorts for FanOut<S, P, T>
 where
-    S: Stage<C, Input = I, Output = V, Error = E>,
-    T: Stage<C, Input = J, Output = O, Error = S::Error>,
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
     P: FanPolicy<S::Output, T::Input, S::Error>,
 {
     type Input = S::Input;
-    type Output = <Fan<S, P, T, I, V, J, O, E> as Stage<C>>::Output;
-    type Error = <Fan<S, P, T, I, V, J, O, E> as Stage<C>>::Error;
+    type Output = Vec<(usize, T::Output)>;
+    type Error = crate::BranchError<S::Error>;
+}
+
+impl<C, S, P, T> Stage<C> for FanOut<S, P, T>
+where
+    S: Stage<C>,
+    T: Stage<C, Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     fn step(
         &mut self,
         context: &mut C,
@@ -31,5 +45,14 @@ where
         let result = self.0.step(context, &mut offered);
         *input = offered.and_then(|mut values| values.pop());
         result
+    }
+}
+
+impl<S: StagePorts, P, T: StagePorts> fmt::Debug for FanOut<S, P, T>
+where
+    Fan<S, P, T>: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FanOut").field(&self.0).finish()
     }
 }

@@ -1,4 +1,5 @@
-use crate::{BranchError, Stage, StepOutcome};
+use crate::{BranchError, Stage, StagePorts, StepOutcome};
+use std::fmt;
 mod plan;
 mod state;
 pub use plan::{FanPlan, FanPolicy};
@@ -10,14 +11,19 @@ use state::{FanState, Phase};
 /// Planning consumes selected completed values only after validating the full plan.
 /// Failure stops admission and routing, then steps every accepted child once per
 /// call until all have completed before delivering the first error.
-#[derive(Debug)]
-pub struct Fan<S, P, T, I, V, J, O, E> {
+pub struct Fan<S: StagePorts, P, T: StagePorts> {
     inputs: Vec<S>,
     policy: P,
     outputs: Vec<T>,
-    batch: Option<FanState<I, V, J, O, E>>,
+    batch: Option<FanState<S, T>>,
 }
-impl<S, P, T, I, V, J, O, E> Fan<S, P, T, I, V, J, O, E> {
+
+impl<S, P, T> Fan<S, P, T>
+where
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     pub(super) const fn is_active(&self) -> bool {
         self.batch.is_some()
     }
@@ -32,15 +38,24 @@ impl<S, P, T, I, V, J, O, E> Fan<S, P, T, I, V, J, O, E> {
         }
     }
 }
-impl<C, S, P, T, I, V, J, O, E> Stage<C> for Fan<S, P, T, I, V, J, O, E>
+
+impl<S, P, T> StagePorts for Fan<S, P, T>
 where
-    S: Stage<C, Input = I, Output = V, Error = E>,
-    T: Stage<C, Input = J, Output = O, Error = S::Error>,
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
     P: FanPolicy<S::Output, T::Input, S::Error>,
 {
     type Input = Vec<S::Input>;
     type Output = Vec<(usize, T::Output)>;
     type Error = BranchError<S::Error>;
+}
+
+impl<C, S, P, T> Stage<C> for Fan<S, P, T>
+where
+    S: Stage<C>,
+    T: Stage<C, Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     fn step(
         &mut self,
         context: &mut C,
@@ -71,16 +86,20 @@ where
     }
 }
 
-impl<S, P, T, I, V, J, O, E> Fan<S, P, T, I, V, J, O, E> {
+impl<S, P, T> Fan<S, P, T>
+where
+    S: StagePorts,
+    T: StagePorts<Error = S::Error>,
+    P: FanPolicy<S::Output, T::Input, S::Error>,
+{
     fn advance<C>(
         &mut self,
         context: &mut C,
-        batch: &mut FanState<I, V, J, O, E>,
-    ) -> Result<(), BranchError<E>>
+        batch: &mut FanState<S, T>,
+    ) -> Result<(), BranchError<S::Error>>
     where
-        S: Stage<C, Input = I, Output = V, Error = E>,
-        T: Stage<C, Input = J, Output = O, Error = E>,
-        P: FanPolicy<V, J, E>,
+        S: Stage<C>,
+        T: Stage<C>,
     {
         if batch.inputs.len() != self.inputs.len() {
             return Err(BranchError::InputCount {
@@ -175,5 +194,22 @@ fn settle_ports<C, S: Stage<C>>(ports: &mut [S], active: &mut [bool], context: &
         if *active && matches!(port.step(context, &mut None), StepOutcome::Complete(_)) {
             *active = false;
         }
+    }
+}
+
+impl<S, P, T> fmt::Debug for Fan<S, P, T>
+where
+    S: StagePorts + fmt::Debug,
+    P: fmt::Debug,
+    T: StagePorts + fmt::Debug,
+    FanState<S, T>: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Fan")
+            .field("inputs", &self.inputs)
+            .field("policy", &self.policy)
+            .field("outputs", &self.outputs)
+            .field("batch", &self.batch)
+            .finish()
     }
 }

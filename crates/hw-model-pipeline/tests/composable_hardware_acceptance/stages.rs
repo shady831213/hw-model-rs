@@ -1,6 +1,6 @@
 use std::convert::Infallible;
 
-use hw_model_pipeline::{Stage, StepOutcome};
+use hw_model_pipeline::{Stage, StagePorts, StepOutcome};
 
 #[derive(Debug)]
 pub struct Request {
@@ -48,11 +48,13 @@ pub struct Compute {
 #[derive(Debug)]
 pub struct Publish;
 
-impl Stage<Environment> for Decode {
+impl StagePorts for Decode {
     type Input = Request;
     type Output = Decoded;
     type Error = Infallible;
+}
 
+impl Stage<Environment> for Decode {
     fn step(
         &mut self,
         environment: &mut Environment,
@@ -66,11 +68,13 @@ impl Stage<Environment> for Decode {
     }
 }
 
-impl Stage<Environment> for Compute {
+impl StagePorts for Compute {
     type Input = Decoded;
     type Output = Executed;
     type Error = Infallible;
+}
 
+impl Stage<Environment> for Compute {
     fn step(
         &mut self,
         environment: &mut Environment,
@@ -88,11 +92,13 @@ impl Stage<Environment> for Compute {
     }
 }
 
-impl Stage<Environment> for Publish {
+impl StagePorts for Publish {
     type Input = Executed;
     type Output = Response;
     type Error = Infallible;
+}
 
+impl Stage<Environment> for Publish {
     fn step(
         &mut self,
         environment: &mut Environment,

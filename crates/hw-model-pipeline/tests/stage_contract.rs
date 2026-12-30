@@ -1,6 +1,6 @@
 //! Consumer-visible contract tests for explicitly stepped stages.
 
-use hw_model_pipeline::{Operation, RunError, Stage, StepOutcome};
+use hw_model_pipeline::{Operation, RunError, Stage, StagePorts, StepOutcome};
 
 #[derive(Debug, PartialEq, Eq)]
 struct OwnedOutput(String);
@@ -30,11 +30,13 @@ struct Request {
 #[derive(Default)]
 struct ContractStage(Option<Request>);
 
-impl Stage<Context> for ContractStage {
+impl StagePorts for ContractStage {
     type Input = Result<OwnedOutput, OwnedError>;
     type Error = OwnedError;
     type Output = OwnedOutput;
+}
 
+impl Stage<Context> for ContractStage {
     fn step(
         &mut self,
         context: &mut Context,
