@@ -1,0 +1,23 @@
+[package]
+name = "downstream-ffi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hw-model-pipeline = "0.5.1"
+hw-model-pipeline-ffi = "0.1.0"
+
+[profile.release]
+panic = "unwind"

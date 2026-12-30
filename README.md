@@ -69,7 +69,10 @@ sources together. Cargo packages resolve siblings through crates.io. The
 standalone consumers under each crate's `tests/fixtures` have their own manifests
 and lockfiles and exercise the registry releases. Run
 `RUSTUP_TOOLCHAIN=1.96.0 python3 tools/test-consumers.py` to verify their package
-sources, run their tests and execute the release-mode binaries.
+sources, run their tests and execute the release-mode binaries. On Linux the
+[FFI consumer](crates/hw-model-pipeline-ffi/tests/fixtures/downstream-ffi)
+loads a release plugin from a C host built with the header and loader in the
+resolved crates.io package.
 
 ## Publishing
 
