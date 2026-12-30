@@ -18,14 +18,21 @@ def dependencies(package, feature_flag):
 
 def main():
     metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1", "--no-deps"))
+    experimental = {"hw-model-host-io", "hw-model-pipeline-ffi", "hw-model-qemu-pcie"}
     for pkg in metadata["packages"]:
         name = pkg["name"]
+        if name in experimental and pkg["publish"] != []:
+            raise SystemExit(f"{name} must stay unpublished during host integration")
         forbidden = {dep for dep in dependencies(name, "--all-features")
                      if dep.startswith("pdma-model-")}
         if forbidden:
             raise SystemExit(f"{name} imports downstream packages: {sorted(forbidden)}")
 
     for name, required, forbidden in [
+        ("hw-model-pipeline", set(), experimental | {"tokio", "rustix"}),
+        ("hw-model-host-io", {"tokio"}, {"hw-model-pipeline", "hw-model-pipeline-ffi"}),
+        ("hw-model-pipeline-ffi", {"hw-model-pipeline"}, {"tokio", "rustix"}),
+        ("hw-model-qemu-pcie", {"hw-model-pipeline-ffi", "rustix"}, {"tokio"}),
         ("hw-model-irq", set(), {"tokio", "hw-model-io", "hw-model-swenv"}),
         ("hw-model-io", set(), {"tokio", "hw-model-schema", "hw-model-swenv"}),
         ("hw-model-swenv", {"hw-model-io", "hw-model-irq", "tokio"}, {"hw-model-schema"}),

@@ -1,6 +1,9 @@
 [workspace]
 members = [
     "crates/hw-model-pipeline",
+    "crates/hw-model-pipeline-ffi",
+    "crates/hw-model-qemu-pcie",
+    "crates/hw-model-host-io",
     "crates/hw-model-swenv",
     "crates/hw-model-io",
     "crates/hw-model-irq",
@@ -63,3 +66,7 @@ debug = true
 incremental = true
 codegen-units = 256
 split-debuginfo = "unpacked"
+
+[profile.plugin-release]
+inherits = "release"
+panic = "unwind"
