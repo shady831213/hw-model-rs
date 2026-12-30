@@ -151,3 +151,34 @@ fn polling_neither_issues_nor_replays_a_read() {
     assert_eq!(wakes.get(), 1);
     assert_eq!(reader.complete(result), Err(Fault::Fatal));
 }
+
+#[test]
+fn a_wakeup_failure_ends_the_session() {
+    let mut reader = Reader {
+        state: State::Idle,
+        notify: || Err(std::io::ErrorKind::BrokenPipe.into()),
+    };
+    assert_eq!(reader.write(START, 4096), Err(Fault::Fatal));
+}
+
+#[test]
+fn a_bus_fault_reports_failure_and_allows_a_new_request() {
+    use hw_model_qemu_pcie::endpoint::MemoryError;
+
+    let mut reader = Reader {
+        state: State::Idle,
+        notify: || Ok(()),
+    };
+    reader.write(START, 4096).unwrap();
+    assert!(reader.take_command().unwrap().is_some());
+    let failed = Completion::Read {
+        token: 1,
+        size: 8,
+        result: Err(MemoryError(1)),
+    };
+    assert_eq!(reader.complete(failed), Ok(Acceptance::Accepted));
+    assert_eq!(reader.read(STATUS), Ok(3));
+    assert_eq!(reader.read(DATA), Err(Fault::Rejected));
+    assert_eq!(reader.write(START, 8192), Ok(()));
+    assert_eq!(reader.read(STATUS), Ok(1));
+}
