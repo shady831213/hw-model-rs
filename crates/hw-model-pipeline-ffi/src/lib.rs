@@ -24,7 +24,9 @@ pub trait Handler {
     /// One synchronous response to the host.
     type Reply;
 
-    /// Process one event within the supplied step budget.
+    /// Process one event within the supplied step budget. A custom handler
+    /// must enforce this bound itself and return control for external work.
+    /// Return [`Fault::Rejected`] only when retrying cannot repeat an effect.
     fn handle(&mut self, event: Self::Event, budget: NonZeroUsize) -> Result<Self::Reply, Fault>;
 }
 
@@ -41,7 +43,6 @@ impl<M: Stage<(), Error = Fault>> Handler for M {
     }
 }
 
-/// Serialized callbacks with a common budget and fatal-error policy.
 /// One serialized model instance with a per-call budget and latched failure.
 #[derive(Debug)]
 pub struct Session<M> {
@@ -61,6 +62,8 @@ impl<M: Handler> Session<M> {
     }
 
     /// Dispatch one event, refusing further calls after a fatal error.
+    /// This Rust API propagates handler panics. The exported C entry points
+    /// catch unwinding panics at the plugin boundary.
     pub fn call(&mut self, event: M::Event) -> Result<M::Reply, Fault> {
         if self.failed {
             return Err(Fault::Fatal);

@@ -62,6 +62,8 @@ impl<I: Send + 'static, O: Send + 'static> Port<I, O> {
     }
 
     /// Call `take` only after reserving space. While busy, skip the offer.
+    /// `Ok(())` also covers a skipped or empty offer. Check whether the
+    /// closure took the request before waiting for its reply.
     /// Once a terminal error has been collected, return [`io::ErrorKind::BrokenPipe`].
     pub fn submit(&mut self, take: impl FnOnce() -> Option<I>) -> io::Result<()> {
         if !self.busy {
@@ -78,6 +80,8 @@ impl<I: Send + 'static, O: Send + 'static> Port<I, O> {
     }
 
     /// Collect the outstanding result. Cancelling this wait leaves it pending.
+    /// Call only after a submission took a request. With an idle worker and
+    /// no outstanding request this wait cannot complete.
     pub async fn recv(&mut self) -> io::Result<O> {
         let result = self.replies.recv().await.ok_or(io::ErrorKind::BrokenPipe)?;
         self.busy = false;

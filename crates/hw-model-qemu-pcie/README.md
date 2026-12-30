@@ -5,8 +5,10 @@ functions, BARs and requester ports. QEMU owns enumeration, address
 assignment, guest memory accesses and interrupt delivery. The adapter never
 ticks the model on a status read.
 
-This Linux integration is available from Git. Use one revision for this
-crate, its C overlay and the sibling `hw-model-pipeline-ffi` crate. Build the
+This Linux integration is available from Git. Pin the same revision for this
+crate and its C overlay. Match the FFI headers and C loader to the version
+linked into your plugin. See the [workspace guide](../../README.md#experimental-qemu-integration)
+when combining this adapter with registry crates. Build the
 final plugin as a `cdylib` with unwinding enabled. Use trusted plugins only.
 
 | Device binding | Entry point | Capabilities |

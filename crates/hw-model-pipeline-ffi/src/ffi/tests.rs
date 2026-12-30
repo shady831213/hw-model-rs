@@ -120,3 +120,75 @@ fn mismatched_binding_does_not_invoke_factory_and_preflight_precedes_dispatch() 
         unsafe { close::<Test>(h) };
     }
 }
+
+#[test]
+fn a_factory_failure_publishes_neither_resources_nor_a_handle() {
+    let mut resources = Output {
+        data: ptr::null_mut(),
+        capacity: 0,
+        written: 19,
+    };
+    let config = Input {
+        data: ptr::null(),
+        len: 0,
+    };
+    for (fail, expected) in [(false, REJECT), (true, FATAL)] {
+        let mut handle = ptr::null_mut();
+        let result = unsafe {
+            open::<Test>(
+                c"ffi-control".as_ptr(),
+                config,
+                &raw mut resources,
+                &raw mut handle,
+                |_| {
+                    assert!(!fail, "factory failed");
+                    None
+                },
+            )
+        };
+        assert_eq!(
+            (result, resources.written, handle),
+            (expected, 19, ptr::null_mut())
+        );
+    }
+}
+
+#[test]
+fn close_releases_live_models_and_fatal_calls_release_before_close() {
+    for fail in [false, true] {
+        let owner = Rc::new(Cell::new(0));
+        let retained = Rc::downgrade(&owner);
+        let device = Device {
+            handle: Rc::default(),
+            accepts: owner,
+        };
+        let mut handle = ptr::null_mut();
+        let mut resources = Output {
+            data: ptr::null_mut(),
+            capacity: 0,
+            written: 8,
+        };
+        let result = unsafe {
+            open::<Test>(
+                c"ffi-control".as_ptr(),
+                Input {
+                    data: ptr::null(),
+                    len: 0,
+                },
+                &raw mut resources,
+                &raw mut handle,
+                |_| Some(Model::new([], Session::new(device, NonZeroUsize::MIN))),
+            )
+        };
+        assert_eq!((result, resources.written), (OK, 0));
+        assert!(retained.upgrade().is_some());
+        if fail {
+            let mut byte = 0;
+            assert_eq!(dispatch(handle, 9, &mut byte, 1), (FATAL, 99));
+            assert!(retained.upgrade().is_none());
+            assert_eq!(dispatch(handle, 1, &mut byte, 1), (FATAL, 99));
+        }
+        unsafe { close::<Test>(handle) };
+        assert!(retained.upgrade().is_none());
+    }
+}

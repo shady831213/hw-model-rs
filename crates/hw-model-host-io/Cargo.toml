@@ -5,21 +5,25 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+publish = ["crates-io"]
 readme = "README.md"
-include = ["src/**", "tests/**", "examples/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml"]
+include = ["src/**", "tests/**", "examples/**", "README.md", "clippy.toml", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml"]
 description = "Asynchronous service ports and fixed-size frames for model hosts"
 keywords = ["hardware", "modeling"]
 categories = ["development-tools"]
+documentation = "https://docs.rs/hw-model-host-io"
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lints]
 workspace = true
 
 [dependencies]
-tokio = { version = "1", features = ["io-util", "rt", "sync"] }
+tokio = { version = "1.49", default-features = false, features = ["io-util", "rt", "sync"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros"] }
+tokio = { version = "1.49", default-features = false, features = ["macros"] }
 
 [[example]]
 name = "service"

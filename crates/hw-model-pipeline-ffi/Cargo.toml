@@ -5,12 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+publish = ["crates-io"]
 readme = "README.md"
-include = ["src/**", "examples/**", "tests/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml", "c/**", "include/**"]
+include = ["src/**", "examples/**", "tests/**", "README.md", "clippy.toml", "LICENSE-MIT", "LICENSE-APACHE", "Cargo.toml", "c/**", "include/**"]
 description = "C host bindings and serialized calls to hardware models"
 keywords = ["hardware", "modeling"]
 categories = ["development-tools"]
+documentation = "https://docs.rs/hw-model-pipeline-ffi"
+
+[package.metadata.docs.rs]
+all-features = true
 
 # Keep workspace lints. Only the audited C boundary permits unsafe code.
 [lints.rust]
@@ -47,7 +51,7 @@ must_use_candidate = "allow"
 missing_errors_doc = "allow"
 
 [dependencies]
-hw-model-pipeline = { path = "../hw-model-pipeline", version = "=0.5.1" }
+hw-model-pipeline = { path = "../hw-model-pipeline", version = "0.5.1" }
 
 [[example]]
 name = "accumulator"

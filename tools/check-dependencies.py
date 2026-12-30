@@ -18,23 +18,26 @@ def dependencies(package, feature_flag):
 
 def main():
     metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1", "--no-deps"))
-    experimental = {"hw-model-host-io", "hw-model-pipeline-ffi", "hw-model-qemu-pcie"}
+    adapters = {"hw-model-host-io", "hw-model-pipeline-ffi", "hw-model-qemu-pcie"}
+    git_only = {"hw-model-qemu-pcie"}
     examples = {"transaction-model", "pcie"}
     for pkg in metadata["packages"]:
         name = pkg["name"]
-        if name in experimental | examples and pkg["publish"] != []:
+        if name in git_only | examples and pkg["publish"] != []:
             raise SystemExit(f"{name} must stay unpublished")
+        if name in adapters - git_only and pkg["publish"] != ["crates-io"]:
+            raise SystemExit(f"{name} should target crates.io only")
         normal = dependencies(name, "--all-features")
         forbidden = {dep for dep in normal if dep.startswith("pdma-model-")}
         if name not in examples:
             forbidden |= normal & examples
-        if name not in experimental | examples:
-            forbidden |= normal & experimental
+        if name not in git_only | examples:
+            forbidden |= normal & git_only
         if forbidden:
             raise SystemExit(f"{name} imports downstream packages: {sorted(forbidden)}")
 
     for name, required, forbidden in [
-        ("hw-model-pipeline", set(), experimental | {"tokio", "rustix"}),
+        ("hw-model-pipeline", set(), adapters | {"tokio", "rustix"}),
         ("hw-model-host-io", {"tokio"}, {"hw-model-pipeline", "hw-model-pipeline-ffi"}),
         ("hw-model-pipeline-ffi", {"hw-model-pipeline"}, {"tokio", "rustix"}),
         ("hw-model-qemu-pcie", {"hw-model-pipeline-ffi", "rustix"}, {"tokio"}),

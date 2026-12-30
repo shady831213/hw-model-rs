@@ -15,11 +15,11 @@ impl<T: AsRef<[u8]> + sealed::Bytes> WireBytes for T {}
 
 /// A binding defines the bytes understood by both host and plugin.
 ///
-/// The host
-/// must reserve the maximum output before dispatch; the actual length may
+/// The host reserves the maximum output before dispatch. Actual replies may
 /// be smaller. Fixed records can be arrays, with no allocation for encoding.
 pub trait Binding: 'static {
     /// NUL-free identifier checked before the factory receives any bytes.
+    /// Change this ID for incompatible wire layouts or event semantics.
     const ID: &'static str;
     /// Required capacity in bytes for the open result.
     const MAX_RESOURCES: usize;

@@ -50,3 +50,14 @@ async fn a_failed_worker_rejects_new_work_without_taking_the_offer() {
     assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
     assert_eq!(offer, Some(()));
 }
+
+#[tokio::test]
+async fn an_empty_offer_does_not_reserve_the_only_slot() {
+    let mut port = Port::spawn(Counter(0));
+    port.submit(|| None).unwrap();
+    assert!(port.ready());
+    port.submit(|| Some(7)).unwrap();
+    assert!(!port.ready());
+    assert_eq!(port.recv().await.unwrap(), 7);
+    assert!(port.ready());
+}

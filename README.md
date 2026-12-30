@@ -11,24 +11,22 @@ The following crates have independent crates.io releases.
 | [hw-model-swenv](crates/hw-model-swenv) | Run software programs and interrupt handlers against modeled hardware. |
 | [hw-model-schema](crates/hw-model-schema) | Declare records and register maps, and generate C, Veryl, SystemVerilog and UVM interfaces. |
 | [hw-model-schema-macros](crates/hw-model-schema-macros) | Implement the procedural macros re-exported by the schema library. |
-
-## Experimental host libraries
-
-These three workspace members have `publish = false`. Pin one Git revision
-for all three and use matching C headers and sources.
-
-| Crate | Use it to |
-| --- | --- |
 | [hw-model-host-io](crates/hw-model-host-io) | Keep pending requests and partial frames across cancelled Tokio waits. |
 | [hw-model-pipeline-ffi](crates/hw-model-pipeline-ffi) | Load a trusted Rust plugin from a C host and dispatch bounded events. |
-| [hw-model-qemu-pcie](crates/hw-model-qemu-pcie) | Bind a plugin to a Linux QEMU PCI endpoint. |
 
-When a consumer already uses the registry release of pipeline, put the
-following patch in the consumer workspace root. This ensures its stages
-and the Git FFI adapter use the same trait definitions.
+## Experimental QEMU integration
+
+[hw-model-qemu-pcie](crates/hw-model-qemu-pcie) stays Git-only. Use a pinned
+revision for the Rust adapter and C overlay. Use the headers and C loader
+from the same release as the plugin's FFI crate.
+
+When consuming the Git adapter alongside registry dependencies, apply the
+following patch at the workspace root. It keeps the binding, session and
+pipeline traits on a single source. Registry-only consumers can omit it.
 
 ```toml
 [patch."https://github.com/shady831213/hw-model-rs"]
+hw-model-pipeline-ffi = "=0.1.0"
 hw-model-pipeline = "=0.5.1"
 ```
 
@@ -75,7 +73,7 @@ sources, run their tests and execute the release-mode binaries.
 
 ## Publishing
 
-Review and test a clean commit. Use `cargo +1.96.0 package --workspace --exclude hw-model-host-io --exclude hw-model-pipeline-ffi --exclude hw-model-qemu-pcie --exclude transaction-model --exclude pcie --locked --all-features` to verify the
+Review and test a clean commit. Use `cargo +1.96.0 package --workspace --exclude hw-model-qemu-pcie --exclude transaction-model --exclude pcie --locked --all-features` to verify the
 release archives, and inspect the normalized manifests and included files.
 Publish changed prerequisites before dependents. The schema library pins its
 macro crate exactly, and the software environment depends on IO and IRQ.

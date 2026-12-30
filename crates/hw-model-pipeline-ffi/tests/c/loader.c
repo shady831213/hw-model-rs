@@ -19,6 +19,11 @@ int main(int argc, char **argv)
     assert(hmp_loader_open(&session, argv[1], "pcie-mmio-dma-read", config, &output,
                           error, sizeof(error)) == HMP_REJECTED);
     assert(!session && storage[0] == 0xee && output.written == 91);
+    output.capacity = 0;
+    assert(hmp_loader_open(&session, argv[1], "accumulator", config, &output,
+                          error, sizeof(error)) == HMP_REJECTED);
+    assert(!session && storage[0] == 0xee && output.written == 91);
+    output.capacity = sizeof(storage);
     assert(hmp_loader_open(&session, argv[1], "accumulator", config, &output,
                           error, sizeof(error)) == HMP_SUCCESS);
     assert(session && output.written == 1 && storage[0] == 0xa1);

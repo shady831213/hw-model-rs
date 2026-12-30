@@ -65,7 +65,8 @@ fn valid<T>(p: *const T) -> bool {
 
 /// # Safety
 /// See the C header: valid C string, readable input and exclusive, disjoint
-/// output records/buffers. No output or handle is published on failure.
+/// output records/buffers. Initialize all fields of the resources descriptor,
+/// including `written`. No output or handle is published on failure.
 pub unsafe fn open<B: Binding>(
     id: *const c_char,
     config: Input,
