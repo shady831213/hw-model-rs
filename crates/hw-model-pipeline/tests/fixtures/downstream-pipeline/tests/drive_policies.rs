@@ -8,7 +8,7 @@ use std::task::{Context as TaskContext, Poll, Waker};
 
 use hip::{
     AsyncExecutor, AsyncInteractionBackend, ImmediateExecutor, Operation, PipelineExt, Stage,
-    StepExecutor, StepOutcome, StepResult,
+    StagePorts, StepExecutor, StepOutcome, StepResult,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -21,11 +21,13 @@ struct Model {
 #[derive(Debug, Default)]
 struct Source;
 
-impl Stage<Model> for Source {
+impl StagePorts for Source {
     type Input = u32;
     type Output = u32;
     type Error = &'static str;
+}
 
+impl Stage<Model> for Source {
     fn step(
         &mut self,
         model: &mut Model,
@@ -44,11 +46,13 @@ struct Sink {
     pending: Option<u32>,
 }
 
-impl Stage<Model> for Sink {
+impl StagePorts for Sink {
     type Input = u32;
     type Output = u32;
     type Error = &'static str;
+}
 
+impl Stage<Model> for Sink {
     fn step(
         &mut self,
         model: &mut Model,
@@ -218,4 +222,35 @@ fn a_named_source_can_feed_a_borrowing_step_from_the_registry() {
     assert_eq!(op.step(&mut path, &mut model), Ok(Complete(Ok(()))));
     assert_eq!(model.upstream_calls, 1);
     assert_eq!(seen, [17]);
+}
+
+#[test]
+fn assemble_a_typed_edge_before_choosing_the_context() {
+    use hip::{StepOutcome::*, Then};
+
+    struct Pass;
+    impl StagePorts for Pass {
+        type Input = u32;
+        type Output = u32;
+        type Error = &'static str;
+    }
+    impl<C> Stage<C> for Pass {
+        fn step(&mut self, _: &mut C, slot: &mut Option<u32>) -> StepOutcome<u32, Self::Error> {
+            slot.take().map_or(InProgress, |word| Complete(Ok(word)))
+        }
+    }
+
+    struct Graph {
+        path: Then<Pass, Pass>,
+    }
+    let mut graph = Graph {
+        path: Pass.then(Pass),
+    };
+    let mut offer = Some(20);
+    assert_eq!(graph.path.step(&mut (), &mut offer), InProgress);
+    assert_eq!(graph.path.step(&mut (), &mut offer), Complete(Ok(20)));
+    let mut model = Model::default();
+    offer = Some(42);
+    assert_eq!(graph.path.step(&mut model, &mut offer), InProgress);
+    assert_eq!(graph.path.step(&mut model, &mut offer), Complete(Ok(42)));
 }
