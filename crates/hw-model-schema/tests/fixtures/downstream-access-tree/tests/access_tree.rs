@@ -37,6 +37,10 @@ fn typed_group_and_flat_leaf_alias_the_same_literal_bytes() -> Result<(), Box<dy
     let root = ConsumerMapView::new(&bytes)?;
     let grouped = root.queues()?.command()?.control(1)?.value()?;
     let flat = root.controls(1)?.value()?;
+    let control = ConsumerMap::hier().controls(1).ok_or("missing control")?;
+    assert_eq!(control.offset(), 12);
+    assert_eq!(control.decode(&bytes[12..14])?.mode(), 5);
+    assert!(ConsumerMap::hier().controls(2).is_none());
     assert_eq!(grouped, 0xa10b);
     assert_eq!(flat, grouped);
     assert_eq!(&bytes[12..14], &[0x0b, 0xa1]);
