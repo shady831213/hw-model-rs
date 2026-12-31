@@ -1,4 +1,4 @@
-use crate::internal::{expand::register::variant, syntax::OrderedPlacementDecl};
+use crate::internal::syntax::OrderedPlacementDecl;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::ext::IdentExt;
@@ -32,10 +32,7 @@ pub(super) fn expand(
             )
         },
         |arguments| {
-            let mut layout = definition.clone();
-            if let Some(last) = layout.segments.last_mut() {
-                last.ident = format_ident!("{}Layout", last.ident);
-            }
+            let layout = super::super::layout_path(definition);
             (quote!(#layout), quote!(#definition::new(#(#arguments),*)?))
         },
     );
@@ -50,7 +47,7 @@ pub(super) fn expand(
         || quote!(#facade::checked_align_up(#cursor, #facade::RegisterShape::alignment(&#child)).ok_or(#facade::RegisterBankError::Overflow)?),
         |(n, _)| quote!(#n),
     );
-    let constant = format_ident!("{}", symbol.unraw().to_string().to_uppercase());
+    let constant = super::super::placement_constant(symbol);
     let offset_name = format_ident!("{}_OFFSET", constant);
     let stride_name = format_ident!("{}_STRIDE", constant);
     let mut constants = Vec::new();
@@ -64,9 +61,13 @@ pub(super) fn expand(
     }
     if let (Some(offset), Some(stride)) = (&static_offset, &static_stride) {
         if p.arguments.is_none() && p.count_parameter.is_none() {
-            let variant = variant(symbol);
-            let name = symbol.to_string();
-            constants.push(quote!(#[doc = "Fixed placement metadata."] pub const #constant: #facade::RegisterMapPlacement<#id> = #facade::RegisterMapPlacement::new(#id::#variant, #name, #offset, #count, #stride, #facade::RegisterLayoutGeometry::new(<#definition as #facade::RegisterLayout>::ALIGNMENT, <#definition as #facade::RegisterLayout>::EXTENT));));
+            let spec = super::super::placement_spec(p, id, facade, offset, stride);
+            let rust_docs = p.documentation.rust_docs();
+            constants.push(quote! {
+                #rust_docs
+                #[doc = "Fixed placement metadata."]
+                pub const #constant: #facade::RegisterMapPlacement<#id> = #spec;
+            });
             let end = quote!(match #facade::checked_placement_end(#offset, #count, #stride, <#definition as #facade::RegisterLayout>::EXTENT) { ::core::option::Option::Some(end) => end, ::core::option::Option::None => usize::MAX });
             *prefix = prefix.as_ref().map(|prior| quote!({ let end = #end; let prior = #prior; if prior > end { prior } else { end } }));
         } else {

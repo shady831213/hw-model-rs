@@ -91,7 +91,9 @@ impl<I: Copy, F: Copy> RepeatedRegisterBank<I, F> {
     }
 }
 
-/// A typed exact-start lookup result for the legacy metadata surface.
+/// An exact-start lookup from a generated map or a manual [`RegisterMapSpec`].
+///
+/// Use [`Self::offset`] for the expanded start in either representation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisterLocation<I: 'static, F: 'static = u16> {
     /// A fixed map-relative register.
@@ -107,11 +109,22 @@ pub enum RegisterLocation<I: 'static, F: 'static = u16> {
         bank_name: &'static str,
         /// Zero-based bank instance.
         instance: usize,
-        /// Bank-relative register placement.
+        /// Original placement returned by the lookup. Manual [`RegisterMapSpec::locate`]
+        /// preserves a bank-relative offset. Generated maps return the expanded
+        /// map-relative placement, including the instance offset.
         register: RegisterSpec<I, F>,
         /// Expanded map-relative start.
         offset: usize,
     },
+}
+
+impl<I, F> RegisterLocation<I, F> {
+    /// Returns the exact map-relative byte offset, including any bank instance.
+    pub const fn offset(&self) -> usize {
+        match self {
+            Self::Fixed { offset, .. } | Self::Repeated { offset, .. } => *offset,
+        }
+    }
 }
 
 /// An immutable named map extent, fixed placements, and repeated banks.

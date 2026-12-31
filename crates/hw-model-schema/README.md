@@ -958,6 +958,85 @@ Low-level `RepeatedRegisterBank` metadata retains descriptive strides. Both
 `RegisterMapSpec::validate()` and `resolve()` reject overlap across complete bank
 envelopes, including a scalar or another bank placed in an internal hole.
 
+### Typed register addresses
+
+Starting with schema 0.3.2 and macros 0.2.2, `hier()` follows the placements
+already declared by `register_map!`. It computes an address without allocating
+a resolved map, touching hardware or borrowing a byte buffer.
+
+```rust
+use hw_model_schema::{Access, RegisterRef, register_map, register_schema};
+
+register_schema! { pub register Capacity {
+    width: 4, endian: Little, access: ReadOnly, reset: Zero(0),
+    writable_mask: 0, fields: { count: 0..8 },
+} }
+register_schema! { pub register Command {
+    width: 4, endian: Little, access: ReadWrite, reset: Zero(0),
+    writable_mask: 0xffff_ffff, fields: {},
+} }
+register_map! { pub map Global {
+    alignment: 4, placements: [pub capacity: Capacity],
+} }
+register_map! { pub map Port {
+    alignment: 4, extent: 16, placements: [pub command: Command { offset: 8 }],
+} }
+register_map! { pub map Device(n: usize) {
+    alignment: 4, placements: [pub global: Global, pub ports: Port[n] { offset: 64 }],
+} }
+
+// Read the known prefix before constructing a layout with the discovered count.
+let capacity: RegisterRef<Device, Capacity> = Device::hier().global().capacity();
+assert_eq!(capacity.offset(), 0);
+let value: CapacityValues = capacity.decode(&[3, 0, 0, 0])?;
+let layout = Device::new(usize::from(value.count()))?;
+let root = layout.hier();
+let command: RegisterRef<Device, Command> = root.ports(2).unwrap().command();
+assert_eq!(command.offset(), 64 + 2 * 16 + 8);
+assert_eq!(command.definition().access(), Access::ReadWrite);
+assert!(root.ports(3).is_none());
+
+// Selecting Port itself as the root gives a different type and origin.
+let local: RegisterRef<Port, Command> = Port::hier().command();
+assert_eq!(local.offset(), 8);
+let count = capacity.definition().fields().first().unwrap();
+assert_eq!(CapacityFieldId::Count.metadata_id(), count.id());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A fixed map exposes all placements from its marker. On a parameterized map,
+the marker exposes only the consecutive fixed placements before the first
+constructor-bound child or variable count. Accessing this prefix checks its
+alignment, extent, arithmetic and internal overlaps at compile time. Call
+`new(...)` to validate the complete layout, including overlap with the rest
+of the map. The resulting `layout.hier()` borrows its bound geometry.
+A scalar accessor descends directly. A bank accessor takes a zero-based
+index and returns `Option`, even for a one-element bank.
+
+`RegisterRef<Root, R>` retains the root type and register type. Keep the
+address with the device configuration that produced it. Two instances of
+the same root may place different registers at a given offset.
+`decode` takes the leaf bytes starting at byte zero of the supplied slice.
+`definition` returns the original register declaration. Enforce role-specific
+permissions separately, for example with `resolve()?.project_access(...)`
+and exact-start lookup on that projected map. A reference grants no permission
+to read or write. The generated field enum's `metadata_id()` returns the
+one-based sibling ID used by field specs for inline and reusable bits.
+Rust enum discriminants have a separate numbering scheme.
+
+Generated paths respect each placement's visibility. A custom `RegisterLayout`
+can stay opaque or implement `StaticPath<Root>` to participate in traversal.
+A placement named `offset` keeps that accessor on the block. If the bound
+layout already has a placement accessor named `hier`, start traversal with
+`<DeviceLayout as DynamicPath<Device>>::at(&layout, 0)` instead.
+
+For reverse lookup, a fixed map's `register(id)` returns only the first
+resolved leaf of the top-level placement. Use `locate(offset)` for an exact
+register start. `RegisterLocation::offset()` gives the expanded map-relative
+start for both generated and manual maps. For compatibility the nested
+`register` in `RegisterLocation::Repeated` keeps the generated map's expanded
+offset or the manual `RegisterMapSpec` template's bank-relative offset.
+
 ## Union composition
 
 ### Record-backed union cases

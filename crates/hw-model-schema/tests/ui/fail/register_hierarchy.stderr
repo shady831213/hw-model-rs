@@ -1,0 +1,32 @@
+error[E0308]: mismatched types
+  --> tests/ui/fail/register_hierarchy.rs:16:39
+   |
+16 |     let _: RegisterRef<Block, Word> = prefix.info().word();
+   |            ------------------------   ^^^^^^^^^^^^^^^^^^^^ expected `RegisterRef<Block, Word>`, found `RegisterRef<Device, Word>`
+   |            |
+   |            expected due to this
+   |
+   = note: expected struct `RegisterRef<Block, Word>`
+              found struct `RegisterRef<Device, Word>`
+
+error[E0599]: no method named `rows` found for struct `DevicePrefix<__DeviceRoot>` in the current scope
+  --> tests/ui/fail/register_hierarchy.rs:17:20
+   |
+10 | / register_map! { pub map Device(count: usize) {
+11 | |     alignment: 4, placements: [pub info: Block, pub rows: Block[count], pub tail: Block],
+12 | | } }
+   | |___- method `rows` not found for this struct
+...
+17 |       let _ = prefix.rows(0);
+   |                      ^^^^ method not found in `DevicePrefix<Device>`
+
+error[E0599]: no method named `tail` found for struct `DevicePrefix<__DeviceRoot>` in the current scope
+  --> tests/ui/fail/register_hierarchy.rs:18:20
+   |
+10 | / register_map! { pub map Device(count: usize) {
+11 | |     alignment: 4, placements: [pub info: Block, pub rows: Block[count], pub tail: Block],
+12 | | } }
+   | |___- method `tail` not found for this struct
+...
+18 |       let _ = prefix.tail();
+   |                      ^^^^ method not found in `DevicePrefix<Device>`

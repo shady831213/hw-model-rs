@@ -49,6 +49,8 @@ pub(super) fn expand(decl: &BitsSchemaDecl) -> syn::Result<TokenStream> {
 fn identities(context: &SchemaContext<'_>) -> TokenStream {
     let visibility = &context.decl.visibility;
     let field_id = &context.field_id;
+    let marker = &context.decl.name;
+    let ids = super::field_id_impl(field_id, &context.decl.fields, &quote!(#marker::FIELDS));
     let variants = context.decl.fields.iter().map(|field| {
         let variant = super::super::register::variant(&field.name);
         quote!(#[doc = "Stable generated field ID."] #variant)
@@ -57,5 +59,6 @@ fn identities(context: &SchemaContext<'_>) -> TokenStream {
         #[doc = "Stable identities for one reusable bits schema."]
         #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
         #visibility enum #field_id { #(#variants),* }
+        #ids
     }
 }

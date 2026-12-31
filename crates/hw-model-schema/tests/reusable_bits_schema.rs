@@ -271,3 +271,16 @@ fn named_bits_when_register_value_overflows_leave_bytes_unchanged() -> Result<()
     assert_eq!(bytes, before);
     Ok(())
 }
+
+#[test]
+fn the_register_field_alias_maps_to_the_reused_bits_metadata() {
+    let fields = SharedFlagsRegister::SPEC.fields();
+    assert_eq!(
+        SharedFlagsRegisterFieldId::Ready.metadata_id(),
+        fields.first().unwrap().id()
+    );
+    assert_eq!(
+        SharedFlagsRegisterFieldId::Mode.metadata_id(),
+        fields.last().unwrap().id()
+    );
+}

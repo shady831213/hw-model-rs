@@ -25,4 +25,9 @@ through the facade's `discovery` feature. Generated code requires the matching
 facade API; the facade pins this implementation version. No schema scope or
 catalog annotation is added to the DSL. Rust imports continue to resolve types.
 
+Version 0.2.2 pairs with `hw-model-schema` 0.3.2. Register maps generate
+`hier()` address views for fixed placements and constructor-bound geometry.
+The register and bits macros map each generated field variant to its numeric
+field metadata ID through `metadata_id()`.
+
 Licensed under MIT OR Apache-2.0, at your option. See LICENSE-MIT and LICENSE-APACHE.

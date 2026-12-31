@@ -13,6 +13,27 @@ pub(in crate::internal) fn run(input: TokenStream) -> TokenStream {
         .unwrap_or_else(syn::Error::into_compile_error)
 }
 
+pub(super) fn field_id_impl(
+    id_name: &syn::Ident,
+    fields: &[BitFieldDecl],
+    specs: &TokenStream,
+) -> TokenStream {
+    // Match the generated variant to its own declaration. The numeric ID is
+    // stored on the spec and need not equal the Rust enum discriminant.
+    let arms = fields.iter().enumerate().map(|(index, field)| {
+        let variant = super::register::variant(&field.name);
+        quote!(Self::#variant => #specs[#index].id())
+    });
+    quote! {
+        impl #id_name {
+            #[doc = "Returns this field's sibling-local ID in the declared metadata."]
+            pub const fn metadata_id(self) -> u16 {
+                match self { #(#arms),* }
+            }
+        }
+    }
+}
+
 pub(in crate::internal) fn semantic_type(field: &BitFieldDecl) -> TokenStream {
     integer_type(width(field))
 }

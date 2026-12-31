@@ -9,6 +9,7 @@ use located_child::LocatedChild;
 
 mod analysis;
 mod errors;
+mod hierarchy;
 mod layout;
 pub mod located_child;
 mod values;

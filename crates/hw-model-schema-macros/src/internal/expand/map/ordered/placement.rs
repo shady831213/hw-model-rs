@@ -1,6 +1,5 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::ext::IdentExt;
 
 use crate::internal::{expand::register::variant, syntax::OrderedPlacementDecl};
 
@@ -26,10 +25,9 @@ pub(super) fn placement_geometry(
 ) -> PlacementTokens {
     let symbol = &placement.symbol;
     let definition = &placement.definition;
-    let documentation = placement.documentation.metadata(facade);
     let rust_docs = placement.documentation.rust_docs();
     let item_variant = variant(symbol);
-    let constant = format_ident!("{}", symbol.unraw().to_string().to_uppercase());
+    let constant = super::super::placement_constant(symbol);
     let identity_name = format_ident!("{}_IDENTITY", constant);
     let offset_name = format_ident!("__{}_OFFSET", constant);
     let stride_name = format_ident!("__{}_STRIDE", constant);
@@ -44,11 +42,14 @@ pub(super) fn placement_geometry(
         },
     );
     let stride = quote!(match #facade::checked_align_up(<#definition as #facade::RegisterLayout>::EXTENT, <#definition as #facade::RegisterLayout>::ALIGNMENT) { ::core::option::Option::Some(value) => value, ::core::option::Option::None => 0 });
-    let id = quote!(#id_name::#item_variant);
     let name = symbol.to_string();
-    let bank = placement.bank.then(|| quote!(.as_bank()));
-    let spec = quote!(#facade::RegisterMapPlacement::new(#id, #name, Self::#offset_name, #count, Self::#stride_name, #facade::RegisterLayoutGeometry::new(<#definition as #facade::RegisterLayout>::ALIGNMENT, <#definition as #facade::RegisterLayout>::EXTENT)).with_documentation((#documentation).with_fallback(<#definition as #facade::RegisterLayout>::DOCUMENTATION)));
-    let spec = quote!(#spec #bank);
+    let spec = super::super::placement_spec(
+        placement,
+        id_name,
+        facade,
+        &quote!(Self::#offset_name),
+        &quote!(Self::#stride_name),
+    );
     let internals = vec![
         quote!(const #offset_name: usize = #offset;),
         quote!(const #stride_name: usize = #stride;),

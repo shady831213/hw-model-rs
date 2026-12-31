@@ -200,3 +200,17 @@ fn raw_named_bits_when_set_through_record_view_updates_its_slot()
     assert_eq!(RawRecordView::new(&bytes)?.r#mod()?, value);
     Ok(())
 }
+
+#[test]
+fn generated_field_ids_and_hierarchy_keep_the_raw_declarations() {
+    const INLINE: u16 = RawRegisterFieldId::Type.metadata_id();
+    const REUSABLE: u16 = RawBitsFieldId::Match.metadata_id();
+    assert_eq!(INLINE, 1);
+    assert_eq!(REUSABLE, 2);
+    assert_eq!(RawRegister::SPEC.fields().first().unwrap().id(), INLINE);
+    assert_eq!(RawBits::FIELDS.last().unwrap().id(), REUSABLE);
+    let layout = RawInstance::new(2).unwrap();
+    let row = layout.hier().r#match(1).unwrap();
+    assert_eq!(row.r#type().offset(), 3);
+    assert_eq!(row.r#match(1).unwrap().offset(), 5);
+}

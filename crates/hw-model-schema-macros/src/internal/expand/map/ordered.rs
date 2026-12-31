@@ -24,10 +24,15 @@ use context::{ExpansionContext, Geometry};
 
 pub(super) fn expand(decl: &OrderedMapDecl) -> syn::Result<TokenStream> {
     validate(decl)?;
-    if !decl.parameters.is_empty() || decl.placements.iter().any(|p| p.arguments.is_some()) {
-        return super::instance::expand(decl);
-    }
-    expand_fixed(decl)
+    let bound =
+        !decl.parameters.is_empty() || decl.placements.iter().any(|p| p.arguments.is_some());
+    let body = if bound {
+        super::instance::expand(decl)?
+    } else {
+        expand_fixed(decl)?
+    };
+    let hierarchy = super::hier::expand(decl, &crate_path::facade()?, bound);
+    Ok(quote!(#body #hierarchy))
 }
 
 fn expand_fixed(decl: &OrderedMapDecl) -> syn::Result<TokenStream> {

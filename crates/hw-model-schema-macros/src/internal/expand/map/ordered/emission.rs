@@ -71,7 +71,8 @@ pub(super) fn emit(input: Emission<'_>) -> TokenStream {
             pub fn resolve() -> ::core::result::Result<#facade::ResolvedRegisterMap<#id_name>, #facade::RegisterMapError<#id_name>> {
                 Self::__resolved().clone()
             }
-            #[doc = "Returns the first leaf carrying one top-level placement identity."]
+            #[doc = "Returns only the first resolved leaf of this top-level placement."]
+            #[doc = "For a specific descendant or bank instance use `hier()` or `locate(offset)`."]
             pub fn register(id: #id_name) -> ::core::option::Option<#facade::register::RegisterSpec<#id_name>> {
                 let resolved = Self::__resolved().as_ref().ok()?;
                 let leaf = resolved.registers().iter().find(|leaf| leaf.id() == id)?;

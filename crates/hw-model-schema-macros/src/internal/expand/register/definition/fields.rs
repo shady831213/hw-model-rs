@@ -164,12 +164,18 @@ fn expand_inline(
             &format_ident!("{}ViewMut", marker),
         ],
     )?;
+    let ids = crate::internal::expand::bits::field_id_impl(
+        id_name,
+        declared,
+        &quote!(#marker::SPEC.fields()),
+    );
     Ok(FieldsExpansion {
         id_declaration: quote! {
             #enums
             #[doc = "Stable sibling-local register-field identities."]
             #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
             #visibility enum #id_name { #(#documented_variants),* }
+            #ids
         },
         id_type: quote!(u16),
         specs: quote!(&[#(#fields),*]),
